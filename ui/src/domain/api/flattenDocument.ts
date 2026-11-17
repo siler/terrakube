@@ -107,7 +107,9 @@ const toRow = <N extends ApiTypeName, const S extends Selection<N>>(
   type: N,
   selection: S,
   included: Map<string, Resource>
-): Row<Fragment<N, S>> => flattenResource(resource, type, selection, included) as Row<Fragment<N, S>>;
+): Row<Fragment<N, S>> =>
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  flattenResource(resource, type, selection, included) as Row<Fragment<N, S>>;
 
 /**
  * Flattens a list document into rows shaped by the selection: attributes lifted, JSON:API `type` dropped,
