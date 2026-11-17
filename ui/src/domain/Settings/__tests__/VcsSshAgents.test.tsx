@@ -411,12 +411,18 @@ describe("Add VCS provider", () => {
 
 describe("Federated credentials", () => {
   it("lists issuer and audience in monospace and confirms deletes by name", async () => {
+    const FEDERATED_LIST = "federated?fields[federated]=audience,issuerUrl,name";
+    // The list only counts claims, so the count read asks for linkage alone.
+    const FEDERATED_CLAIM_COUNTS = "federated/f1/claims?fields[federated_claim]=federated";
     get.mockImplementation((url: string) =>
       Promise.resolve({
         data: {
-          data: url.endsWith("/claims")
-            ? []
-            : [{ id: "f1", attributes: { name: "CI_TEAM", issuerUrl: "https://issuer.test", audience: "tk" } }],
+          data:
+            url === FEDERATED_CLAIM_COUNTS
+              ? []
+              : url === FEDERATED_LIST
+                ? [{ id: "f1", attributes: { name: "CI_TEAM", issuerUrl: "https://issuer.test", audience: "tk" } }]
+                : [],
         },
       })
     );
@@ -449,9 +455,61 @@ describe("Federated credentials", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Add federated credential" }));
     await waitFor(() => expect(setMode).toHaveBeenCalledWith("list"));
-    expect((axiosInstance.post as jest.Mock).mock.calls.map((call) => call[0])).toEqual([
+    expect(jest.mocked(axiosInstance.post).mock.calls.map((call) => call[0])).toEqual([
       "federated",
       "federated/new-1/claims",
     ]);
+    expect(axiosInstance.post).toHaveBeenCalledWith(
+      "federated",
+      {
+        data: {
+          type: "federated",
+          attributes: { name: "CI_TEAM", issuerUrl: "https://issuer.test", audience: "tk" },
+        },
+      },
+      expect.anything()
+    );
+    expect(axiosInstance.post).toHaveBeenCalledWith(
+      "federated/new-1/claims",
+      { data: { type: "federated_claim", attributes: { claimKey: "repository_owner", claimValue: "acme" } } },
+      expect.anything()
+    );
+  });
+
+  it("patches the credential with the typed update body when editing", async () => {
+    const FEDERATED_ONE = "federated/f1?fields[federated]=audience,issuerUrl,name";
+    const FEDERATED_CLAIMS = "federated/f1/claims?fields[federated_claim]=claimKey,claimValue";
+    get.mockImplementation((url: string) =>
+      url === FEDERATED_ONE
+        ? Promise.resolve({
+            data: {
+              data: { id: "f1", attributes: { name: "CI_TEAM", issuerUrl: "https://issuer.test", audience: "tk" } },
+            },
+          })
+        : url === FEDERATED_CLAIMS
+          ? Promise.resolve({
+              data: { data: [{ id: "c1", attributes: { claimKey: "repository_owner", claimValue: "acme" } }] },
+            })
+          : Promise.reject(new Error(`Unexpected GET ${url}`))
+    );
+
+    render(<EditFederatedCredential mode="edit" setMode={jest.fn()} federatedId="f1" loadFederated={jest.fn()} />);
+
+    await waitFor(() => expect(screen.getByLabelText("Issuer URL")).toHaveValue("https://issuer.test"));
+    fireEvent.click(screen.getByRole("button", { name: "Update federated credential" }));
+
+    await waitFor(() =>
+      expect(axiosInstance.patch).toHaveBeenCalledWith(
+        "federated/f1",
+        {
+          data: {
+            type: "federated",
+            id: "f1",
+            attributes: { name: "CI_TEAM", issuerUrl: "https://issuer.test", audience: "tk" },
+          },
+        },
+        expect.anything()
+      )
+    );
   });
 });
