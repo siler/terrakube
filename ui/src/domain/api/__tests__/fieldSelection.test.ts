@@ -177,8 +177,10 @@ describe("Row", () => {
     const reference: Row<typeof fields.reference.all> = {
       id: "r-1",
       description: null,
+      scope: "WORKSPACE",
       collection: { id: "c-1" },
       workspace: { id: "ws-1" },
+      project: null,
     };
     const description: string | null | undefined = reference.description;
     const workspaceId: string | undefined = reference.workspace?.id;
