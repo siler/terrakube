@@ -5,9 +5,11 @@ import { AnnouncementProvider } from "../AnnouncementContext";
 import { AnnouncementContext } from "../AnnouncementStore";
 import { fetchAnnouncementsForBanner, fetchPublicLoginAnnouncements } from "../announcementService";
 import { axiosAuxiliary } from "@/config/axiosConfig";
+import { axiosResponse } from "@/testUtils/fakeAxiosResponse";
 
 jest.mock("axios", () => ({
   __esModule: true,
+  AxiosHeaders: jest.requireActual<typeof import("axios")>("axios").AxiosHeaders,
   default: { get: jest.fn() },
 }));
 jest.mock("@/config/axiosConfig", () => ({
@@ -16,8 +18,8 @@ jest.mock("@/config/axiosConfig", () => ({
   axiosAuxiliary: { get: jest.fn() },
 }));
 
-const mockAxiosGet = axios.get as jest.Mock;
-const mockAuxGet = axiosAuxiliary.get as jest.Mock;
+const mockAxiosGet = jest.mocked(axios.get);
+const mockAuxGet = jest.mocked(axiosAuxiliary.get);
 
 describe("fetchAnnouncementsForBanner", () => {
   beforeEach(() => {
@@ -25,7 +27,7 @@ describe("fetchAnnouncementsForBanner", () => {
   });
 
   it("sends Elide RSQL filter scoped to active global and org announcements when orgId is provided", async () => {
-    mockAuxGet.mockResolvedValueOnce({ data: { data: [] }, headers: {} });
+    mockAuxGet.mockResolvedValueOnce(axiosResponse({ data: { data: [] } }));
 
     await fetchAnnouncementsForBanner("org-123");
 
@@ -39,7 +41,7 @@ describe("fetchAnnouncementsForBanner", () => {
   });
 
   it("sends Elide RSQL filter scoped to active global announcements when orgId is null", async () => {
-    mockAuxGet.mockResolvedValueOnce({ data: { data: [] }, headers: {} });
+    mockAuxGet.mockResolvedValueOnce(axiosResponse({ data: { data: [] } }));
 
     await fetchAnnouncementsForBanner(null);
 
@@ -53,13 +55,15 @@ describe("fetchAnnouncementsForBanner", () => {
   });
 
   it("falls back to body serverTime when x-server-time header is unparseable", async () => {
-    mockAxiosGet.mockResolvedValueOnce({
-      data: {
-        serverTime: "2026-05-01T12:00:00Z",
-        announcements: [],
-      },
-      headers: { "x-server-time": "2026-05-01T12:00:00Z, 2026-05-01T12:00:00Z" },
-    });
+    mockAxiosGet.mockResolvedValueOnce(
+      axiosResponse({
+        data: {
+          serverTime: "2026-05-01T12:00:00Z",
+          announcements: [],
+        },
+        headers: { "x-server-time": "2026-05-01T12:00:00Z, 2026-05-01T12:00:00Z" },
+      })
+    );
 
     const result = await fetchPublicLoginAnnouncements();
     expect(result.serverTimeMs).toBe(Date.parse("2026-05-01T12:00:00Z"));
@@ -75,7 +79,7 @@ describe("AnnouncementProvider polling and visibility", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
-    mockAuxGet.mockResolvedValue({ data: { data: [] }, headers: {} });
+    mockAuxGet.mockResolvedValue(axiosResponse({ data: { data: [] } }));
     Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
   });
 
@@ -115,29 +119,31 @@ describe("AnnouncementProvider polling and visibility", () => {
   });
 
   it("does not enter a tight refetch loop when an active announcement ends in the far future", async () => {
-    mockAuxGet.mockResolvedValue({
-      data: {
-        data: [
-          {
-            id: "far-future-ann",
-            type: "announcement",
-            attributes: {
-              title: "Long-lived Maintenance Window",
-              message: "Active through 2030",
-              severity: "WARNING",
-              scope: "GLOBAL",
-              scheduleType: "SCHEDULED",
-              startsAt: "2025-01-01T00:00:00Z",
-              endsAt: "2030-12-31T23:59:59Z",
-              active: true,
-              dismissible: true,
-              displayOnLogin: false,
+    mockAuxGet.mockResolvedValue(
+      axiosResponse({
+        data: {
+          data: [
+            {
+              id: "far-future-ann",
+              type: "announcement",
+              attributes: {
+                title: "Long-lived Maintenance Window",
+                message: "Active through 2030",
+                severity: "WARNING",
+                scope: "GLOBAL",
+                scheduleType: "SCHEDULED",
+                startsAt: "2025-01-01T00:00:00Z",
+                endsAt: "2030-12-31T23:59:59Z",
+                active: true,
+                dismissible: true,
+                displayOnLogin: false,
+              },
             },
-          },
-        ],
-      },
-      headers: { "x-server-time": "2026-05-01T12:00:00Z" },
-    });
+          ],
+        },
+        headers: { "x-server-time": "2026-05-01T12:00:00Z" },
+      })
+    );
 
     render(
       <AnnouncementProvider orgId="org-1">

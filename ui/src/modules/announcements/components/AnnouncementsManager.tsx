@@ -63,9 +63,11 @@ export function AnnouncementsManager({ mode, organizationId, canManage, isSuperU
     setLoading(true);
     try {
       const data =
-        mode === "platform" ? await listAllAnnouncements() : await listOrgAnnouncements(organizationId as string);
+        mode === "organization" && organizationId
+          ? await listOrgAnnouncements(organizationId)
+          : await listAllAnnouncements();
       setItems(sortAnnouncements(data));
-    } catch (err: any) {
+    } catch (err) {
       message.error(getErrorMessage(err));
     } finally {
       setLoading(false);
@@ -89,7 +91,7 @@ export function AnnouncementsManager({ mode, organizationId, canManage, isSuperU
       message.success(nextActive ? "Announcement enabled" : "Announcement disabled");
       await loadAnnouncements();
       await announcementContext?.refreshAnnouncements();
-    } catch (err: any) {
+    } catch (err) {
       message.error(getErrorMessage(err));
     }
   };
@@ -105,7 +107,7 @@ export function AnnouncementsManager({ mode, organizationId, canManage, isSuperU
       setPendingDelete(null);
       await loadAnnouncements();
       await announcementContext?.refreshAnnouncements();
-    } catch (err: any) {
+    } catch (err) {
       message.error(getErrorMessage(err));
     } finally {
       setDeleting(false);
@@ -269,9 +271,9 @@ export function AnnouncementsManager({ mode, organizationId, canManage, isSuperU
 
       <div className="announcements-toolbar">
         <Space wrap>
-          <Segmented
+          <Segmented<StatusFilter>
             value={statusFilter}
-            onChange={(value) => setStatusFilter(value as StatusFilter)}
+            onChange={(value) => setStatusFilter(value)}
             options={[
               { label: "All", value: "ALL" },
               { label: "Active", value: "ACTIVE" },

@@ -26,8 +26,8 @@ describe("dismissalStorage", () => {
 
     const raw = localStorage.getItem(DISMISSED_STORAGE_KEY);
     expect(raw).not.toBeNull();
-    const parsed = JSON.parse(raw as string);
-    expect(parsed["ann-1"]).toEqual({
+    const parsed: unknown = JSON.parse(raw ?? "");
+    expect(parsed).toHaveProperty(["ann-1"], {
       announcementId: "ann-1",
       versionHash: computeAnnouncementVersionHash(baseAnnouncement),
     });

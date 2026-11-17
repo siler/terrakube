@@ -15,7 +15,9 @@ import {
 import dayjs, { type Dayjs } from "dayjs";
 import { useContext, useEffect, useState } from "react";
 import { getErrorMessage } from "@/config/axiosConfig";
+import { AnnouncementScope as AnnouncementScopeValues } from "@/domain/generated/apiResources";
 import { OrganizationSummaryContext } from "@/modules/organizations/OrganizationSummaryStore";
+import { isOneOf, isRecord, stringOrUndefined } from "@/modules/utils/typeGuards";
 import { createAnnouncement, updateAnnouncement } from "../announcementService";
 import { formatUtcTimestamp } from "../announcementUtils";
 import type {
@@ -128,7 +130,8 @@ export function AnnouncementFormModal({
     } else {
       form.setFieldsValue({
         displayOnLogin: false,
-        organizationId: form.getFieldValue("organizationId") || defaultOrganizationId || organizations[0]?.id,
+        organizationId:
+          stringOrUndefined(form.getFieldValue("organizationId")) || defaultOrganizationId || organizations[0]?.id,
       });
     }
   };
@@ -182,8 +185,8 @@ export function AnnouncementFormModal({
       }
 
       await onSuccess();
-    } catch (err: any) {
-      if (err?.errorFields) {
+    } catch (err) {
+      if (isRecord(err) && err.errorFields) {
         return;
       }
       message.error(getErrorMessage(err));
@@ -206,7 +209,14 @@ export function AnnouncementFormModal({
       <Form form={form} layout="vertical">
         {allowGlobalScope && (
           <Form.Item name="scope" label="Target scope" rules={[{ required: true }]}>
-            <Radio.Group onChange={(e) => handleScopeChange(e.target.value as AnnouncementScope)}>
+            <Radio.Group
+              onChange={(e) => {
+                const nextScope: unknown = e.target.value;
+                if (isOneOf(Object.values(AnnouncementScopeValues), nextScope)) {
+                  handleScopeChange(nextScope);
+                }
+              }}
+            >
               <Radio value="GLOBAL">All Organizations (Global)</Radio>
               <Radio value="ORGANIZATION">Specific Organization</Radio>
             </Radio.Group>

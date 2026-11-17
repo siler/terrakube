@@ -114,7 +114,8 @@ describe("useApiQuery", () => {
   it("the signal reaches the request and unmount aborts it", async () => {
     let signal: AbortSignal | undefined;
     get.mockImplementation((_url, config) => {
-      signal = config?.signal as AbortSignal | undefined;
+      const requestSignal = config?.signal;
+      signal = requestSignal instanceof AbortSignal ? requestSignal : undefined;
       return new Promise(() => {});
     });
 
@@ -130,7 +131,10 @@ describe("useApiQuery", () => {
     const answers: Record<string, () => void> = {};
     get.mockImplementation((url, config) => {
       const organizationId = String(url).split("/")[1];
-      signals[organizationId] = config?.signal as AbortSignal;
+      const requestSignal = config?.signal;
+      if (requestSignal instanceof AbortSignal) {
+        signals[organizationId] = requestSignal;
+      }
       return new Promise((resolve) => {
         answers[organizationId] = () =>
           resolve(axiosResponse({ data: tagList(`${organizationId}-t`, organizationId) }));

@@ -177,9 +177,9 @@ describe("organization General settings, default project", () => {
 
     await screen.findByText("Platform");
     const clearButton = container.querySelector(".ant-select-clear");
-    expect(clearButton).not.toBeNull();
-    fireEvent.mouseDown(clearButton!);
-    fireEvent.click(clearButton!);
+    if (!clearButton) throw new Error("default project select has no clear button");
+    fireEvent.mouseDown(clearButton);
+    fireEvent.click(clearButton);
 
     await save();
 

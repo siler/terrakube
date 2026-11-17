@@ -1,3 +1,4 @@
+import { isRecord } from "@/modules/utils/typeGuards";
 import type { AnnouncementItem } from "./types";
 
 export const DISMISSED_STORAGE_KEY = "terrakube_dismissed_announcements";
@@ -8,6 +9,9 @@ export interface DismissedAnnouncementEntry {
 }
 
 export type DismissedAnnouncementMap = Record<string, DismissedAnnouncementEntry>;
+
+const isDismissedEntry = (value: unknown): value is DismissedAnnouncementEntry =>
+  isRecord(value) && typeof value.announcementId === "string" && typeof value.versionHash === "string";
 
 /**
  * Computes a deterministic FNV-1a + length fingerprint over updatedDate, title, and message
@@ -34,19 +38,14 @@ export function getDismissedMap(): DismissedAnnouncementMap {
     if (!raw) {
       return {};
     }
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) {
       return {};
     }
     const result: DismissedAnnouncementMap = {};
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (
-        value &&
-        typeof value === "object" &&
-        typeof (value as DismissedAnnouncementEntry).announcementId === "string" &&
-        typeof (value as DismissedAnnouncementEntry).versionHash === "string"
-      ) {
-        result[key] = value as DismissedAnnouncementEntry;
+    for (const [key, value] of Object.entries(parsed)) {
+      if (isDismissedEntry(value)) {
+        result[key] = value;
       }
     }
     return result;

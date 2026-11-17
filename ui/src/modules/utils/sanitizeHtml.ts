@@ -8,8 +8,8 @@ const FORBIDDEN_ATTRIBUTES = ["srcdoc", "formaction", "action"];
 
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   if (node instanceof Element) {
-    if ("style" in node && node.hasAttribute("style")) {
-      (node as HTMLElement).style.removeProperty("position");
+    if ("style" in node && node.style instanceof CSSStyleDeclaration && node.hasAttribute("style")) {
+      node.style.removeProperty("position");
       if (!node.getAttribute("style")?.trim()) {
         node.removeAttribute("style");
       }

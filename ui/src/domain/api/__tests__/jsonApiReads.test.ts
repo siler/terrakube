@@ -217,7 +217,7 @@ describe("api", () => {
       respond(ORG);
       const id = loaded("o");
       const query = api.organization(id).select("name");
-      const unnarrowed = async () => {
+      const unnarrowed = async (): Promise<void> => {
         // @ts-expect-error nor can it be awaited
         await query;
         // @ts-expect-error nor handed a callback
@@ -225,9 +225,9 @@ describe("api", () => {
       };
 
       // @ts-expect-error a query that may lack an id has no key
-      expect(() => query.key).not.toThrow();
+      expect((): unknown => query.key).not.toThrow();
       // @ts-expect-error nor a path
-      expect(() => api.organization(id).tag().key).not.toThrow();
+      expect((): unknown => api.organization(id).tag().key).not.toThrow();
       expect(unnarrowed).toBeInstanceOf(Function);
       expect(memberOf(query.signal(new AbortController().signal), "signal")).toBe("signal");
 
@@ -298,7 +298,7 @@ describe("api", () => {
         .workspace()
         .select("name")
         .where((w) => w.name.eq("a"));
-      const unnarrowed = async () => {
+      const unnarrowed = async (): Promise<void> => {
         // @ts-expect-error not awaitable until narrowed
         await query;
       };

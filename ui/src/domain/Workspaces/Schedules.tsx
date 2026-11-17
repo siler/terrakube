@@ -13,6 +13,7 @@ import type { NamedSchedule } from "./workspaceDataUtils";
 import LoadingFallback from "@/components/feedback/LoadingFallback";
 import { useRequiredParam } from "@/hooks/useRequiredParam";
 import { toQuartzCron } from "./quartzCron";
+import { isRecord } from "@/modules/utils/typeGuards";
 
 const SCHEDULE_TEMPLATE_FIELDS = fields.template("name");
 
@@ -272,7 +273,7 @@ export const Schedules = ({ schedules, manageWorkspace, reload }: Props) => {
             })
             .catch((info: unknown) => {
               // The form already shows validation errors next to the fields; anything else is a real failure.
-              if (!(info as { errorFields?: unknown } | undefined)?.errorFields) console.error(info);
+              if (!isRecord(info) || !info.errorFields) console.error(info);
             });
         }}
       >

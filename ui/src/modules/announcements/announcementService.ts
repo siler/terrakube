@@ -1,28 +1,31 @@
 import axios from "axios";
 import { apiUrl } from "@/config/apiUrls";
 import axiosInstance, { axiosAuxiliary } from "@/config/axiosConfig";
-import type {
-  AnnouncementItem,
-  AnnouncementPayload,
-  AnnouncementScheduleType,
-  AnnouncementScope,
-  AnnouncementSeverity,
-  PublicAnnouncementItem,
-} from "./types";
+import type { ApiDocument } from "@/domain/api/flattenDocument";
+import { parseApiDocument } from "@/domain/api/parseDocument";
+import {
+  AnnouncementScheduleType as AnnouncementScheduleTypeValues,
+  AnnouncementScope as AnnouncementScopeValues,
+  AnnouncementSeverity as AnnouncementSeverityValues,
+} from "@/domain/generated/apiResources";
+import { ResponseShapeError } from "@/modules/api/responseShapeError";
+import { isOneOf, isRecord, stringOrUndefined } from "@/modules/utils/typeGuards";
+import type { AnnouncementItem, AnnouncementPayload, PublicAnnouncementItem } from "./types";
 
 const JSON_API_HEADERS = {
   "Content-Type": "application/vnd.api+json",
 };
 
-interface JsonApiResource {
-  id: string;
-  type: string;
-  attributes?: Record<string, any>;
-  relationships?: Record<string, { data?: { id: string; type: string } | null }>;
-}
+type JsonApiResource = Exclude<ApiDocument["data"], null | unknown[]>;
 
-function parseServerTimeMs(headers: Record<string, any> | undefined, bodyServerTime?: string | null): number {
-  const headerVal = headers?.["x-server-time"];
+const SEVERITIES = Object.values(AnnouncementSeverityValues);
+const SCOPES = Object.values(AnnouncementScopeValues);
+const SCHEDULE_TYPES = Object.values(AnnouncementScheduleTypeValues);
+
+const stringOrNull = (value: unknown): string | null => stringOrUndefined(value) ?? null;
+
+function parseServerTimeMs(headers: unknown, bodyServerTime?: string | null): number {
+  const headerVal = isRecord(headers) ? headers["x-server-time"] : undefined;
   if (typeof headerVal === "string" && headerVal) {
     const parsed = Date.parse(headerVal);
     if (!Number.isNaN(parsed)) {
@@ -41,30 +44,30 @@ function parseServerTimeMs(headers: Record<string, any> | undefined, bodyServerT
 function mapJsonApiAnnouncement(resource: JsonApiResource, orgNamesById: Record<string, string>): AnnouncementItem {
   const attrs = resource.attributes ?? {};
   const orgRel = resource.relationships?.organization?.data;
-  const organizationId = orgRel?.id ?? null;
+  const organizationId = (Array.isArray(orgRel) ? undefined : orgRel?.id) ?? null;
 
   return {
     id: resource.id,
     title: String(attrs.title ?? ""),
     message: String(attrs.message ?? ""),
-    severity: (attrs.severity as AnnouncementSeverity) || "INFO",
-    scope: (attrs.scope as AnnouncementScope) || "ORGANIZATION",
-    scheduleType: (attrs.scheduleType as AnnouncementScheduleType) || "IMMEDIATE",
+    severity: isOneOf(SEVERITIES, attrs.severity) ? attrs.severity : "INFO",
+    scope: isOneOf(SCOPES, attrs.scope) ? attrs.scope : "ORGANIZATION",
+    scheduleType: isOneOf(SCHEDULE_TYPES, attrs.scheduleType) ? attrs.scheduleType : "IMMEDIATE",
     organizationId,
     organizationName: organizationId ? orgNamesById[organizationId] : undefined,
-    startsAt: attrs.startsAt ?? null,
-    endsAt: attrs.endsAt ?? null,
+    startsAt: stringOrNull(attrs.startsAt),
+    endsAt: stringOrNull(attrs.endsAt),
     active: attrs.active !== false,
     dismissible: attrs.dismissible !== false,
     displayOnLogin: Boolean(attrs.displayOnLogin),
-    createdDate: attrs.createdDate ?? null,
-    updatedDate: attrs.updatedDate ?? null,
-    createdBy: attrs.createdBy ?? null,
-    updatedBy: attrs.updatedBy ?? null,
+    createdDate: stringOrNull(attrs.createdDate),
+    updatedDate: stringOrNull(attrs.updatedDate),
+    createdBy: stringOrNull(attrs.createdBy),
+    updatedBy: stringOrNull(attrs.updatedBy),
   };
 }
 
-function mapIncludedOrganizations(included: JsonApiResource[] | undefined): Record<string, string> {
+function mapIncludedOrganizations(included: ApiDocument["included"]): Record<string, string> {
   const map: Record<string, string> = {};
   if (!Array.isArray(included)) {
     return map;
@@ -75,6 +78,13 @@ function mapIncludedOrganizations(included: JsonApiResource[] | undefined): Reco
     }
   }
   return map;
+}
+
+function mapAnnouncementList(body: unknown): AnnouncementItem[] {
+  const document = parseApiDocument(body);
+  const orgNames = mapIncludedOrganizations(document.included);
+  const rawItems = Array.isArray(document.data) ? document.data : [];
+  return rawItems.map((item) => mapJsonApiAnnouncement(item, orgNames));
 }
 
 export async function fetchPublicLoginAnnouncements(): Promise<{
@@ -97,18 +107,16 @@ export async function fetchAnnouncementsForBanner(orgId: string | null): Promise
   serverTimeMs: number;
 }> {
   const filter = orgId ? `active==true;(scope==GLOBAL,organization.id==${orgId})` : "active==true;scope==GLOBAL";
-  const response = await axiosAuxiliary.get("announcement", {
+  const response = await axiosAuxiliary.get<unknown>("announcement", {
     auxClass: "announcements",
     params: {
       include: "organization",
       "filter[announcement]": filter,
     },
   });
-  const orgNames = mapIncludedOrganizations(response.data?.included);
-  const rawItems: JsonApiResource[] = Array.isArray(response.data?.data) ? response.data.data : [];
-  const mapped = rawItems
-    .map((item) => mapJsonApiAnnouncement(item, orgNames))
-    .filter((item) => item.scope === "GLOBAL" || (orgId !== null && item.organizationId === orgId));
+  const mapped = mapAnnouncementList(response.data).filter(
+    (item) => item.scope === "GLOBAL" || (orgId !== null && item.organizationId === orgId)
+  );
 
   return {
     announcements: mapped,
@@ -117,19 +125,15 @@ export async function fetchAnnouncementsForBanner(orgId: string | null): Promise
 }
 
 export async function listOrgAnnouncements(orgId: string): Promise<AnnouncementItem[]> {
-  const response = await axiosInstance.get(
+  const response = await axiosInstance.get<unknown>(
     `announcement?include=organization&filter[announcement]=scope==ORGANIZATION;organization.id==${orgId}`
   );
-  const orgNames = mapIncludedOrganizations(response.data?.included);
-  const rawItems: JsonApiResource[] = Array.isArray(response.data?.data) ? response.data.data : [];
-  return rawItems.map((item) => mapJsonApiAnnouncement(item, orgNames));
+  return mapAnnouncementList(response.data);
 }
 
 export async function listAllAnnouncements(): Promise<AnnouncementItem[]> {
-  const response = await axiosInstance.get("announcement?include=organization");
-  const orgNames = mapIncludedOrganizations(response.data?.included);
-  const rawItems: JsonApiResource[] = Array.isArray(response.data?.data) ? response.data.data : [];
-  return rawItems.map((item) => mapJsonApiAnnouncement(item, orgNames));
+  const response = await axiosInstance.get<unknown>("announcement?include=organization");
+  return mapAnnouncementList(response.data);
 }
 
 export async function createAnnouncement(payload: AnnouncementPayload): Promise<AnnouncementItem> {
@@ -165,8 +169,12 @@ export async function createAnnouncement(payload: AnnouncementPayload): Promise<
 
   const endpoint =
     isOrgScoped && payload.organizationId ? `organization/${payload.organizationId}/announcement` : "announcement";
-  const response = await axiosInstance.post(endpoint, body, { headers: JSON_API_HEADERS });
-  return mapJsonApiAnnouncement(response.data?.data, {});
+  const response = await axiosInstance.post<unknown>(endpoint, body, { headers: JSON_API_HEADERS });
+  const created = parseApiDocument(response.data).data;
+  if (created === null || Array.isArray(created)) {
+    throw new ResponseShapeError("Expected the created announcement in the response");
+  }
+  return mapJsonApiAnnouncement(created, {});
 }
 
 export async function updateAnnouncement(

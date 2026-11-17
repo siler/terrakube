@@ -54,7 +54,7 @@ jest.mock("../Variables", () => ({
 const mockRunMounts: string[] = [];
 jest.mock("../../Jobs/Details", () => ({
   DetailsJob: ({ jobId }: { jobId: string }) => {
-    const { useEffect } = jest.requireActual("react");
+    const { useEffect } = jest.requireActual<typeof import("react")>("react");
     useEffect(() => {
       mockRunMounts.push(jobId);
     }, []);
