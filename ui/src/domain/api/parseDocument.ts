@@ -49,3 +49,11 @@ export const parseApiDocument = (value: unknown): ApiDocument => {
   }
   return value;
 };
+
+/** Returns the id of the resource in a JSON:API create response, or undefined when the body names none. */
+export const createdResourceId = (body: unknown): string | undefined => {
+  if (!isRecord(body) || !isRecord(body.data) || typeof body.data.id !== "string" || body.data.id === "") {
+    return undefined;
+  }
+  return body.data.id;
+};

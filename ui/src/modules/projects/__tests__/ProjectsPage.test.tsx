@@ -1,13 +1,20 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { apiPost } from "@/modules/api/apiWrapper";
 import projectService, { buildProjectSummaryFilter, withNeverRunLast } from "../projectService";
+import type { ProjectIndexCounts, ProjectSummaryPage, ProjectSummaryQuery } from "../projectService";
+import type { ApiFailure, ApiResponse, ApiSuccess } from "@/modules/api/types";
+import { recordOf } from "@/testUtils/readRequestBody";
 import ProjectsPage from "../ProjectsPage";
+
+// The summary row type rides along on the page type, so the fixture does not care which module declares it.
+type ProjectSummary = ProjectSummaryPage["items"][number];
 
 jest.mock("@/modules/api/apiWrapper", () => ({ apiPost: jest.fn() }));
 
 jest.mock("../projectService", () => {
-  const actual = jest.requireActual("../projectService");
+  const actual = jest.requireActual<typeof import("../projectService")>("../projectService");
   return {
     __esModule: true,
     buildProjectSummaryFilter: actual.buildProjectSummaryFilter,
@@ -21,6 +28,13 @@ jest.mock("../projectService", () => {
     },
   };
 });
+
+const listSummaries = jest.mocked(projectService.listProjectSummaries);
+const projectCounts = jest.mocked(projectService.getProjectIndexCounts);
+const unassignedSummary = jest.mocked(projectService.getUnassignedSummary);
+const currentGroups = jest.mocked(projectService.getCurrentGroups);
+const createProject = jest.mocked(projectService.createProject);
+const apiPostMock = jest.mocked(apiPost);
 
 let mockManageWorkspace = true;
 jest.mock("@/modules/permissions/useOrgPermissions", () => ({
@@ -37,7 +51,7 @@ jest.mock("@/components/layout/PageWrapper/PageWrapper", () => ({
   ),
 }));
 
-const summary = (overrides: Record<string, unknown>) => ({
+const summary = (overrides: Partial<ProjectSummary> = {}): ProjectSummary => ({
   id: "p",
   name: "Project",
   workspaceCount: 3,
@@ -62,9 +76,27 @@ const summary = (overrides: Record<string, unknown>) => ({
   ...overrides,
 });
 
-const page = (items: unknown[], totalRecords = items.length) => ({
+const page = (items: ProjectSummary[], totalRecords = items.length): ApiSuccess<ProjectSummaryPage> => ({
   isError: false,
+  responseCode: 200,
   data: { items, totalRecords },
+});
+
+const countsResponse = (data: ProjectIndexCounts): ApiSuccess<ProjectIndexCounts> => ({
+  isError: false,
+  responseCode: 200,
+  data,
+});
+
+const countsFailure = (): ApiFailure => ({
+  isError: true,
+  responseCode: 500,
+});
+
+const unassignedResponse = (overrides: Partial<ProjectSummary>): ApiSuccess<ProjectSummary> => ({
+  isError: false,
+  responseCode: 200,
+  data: summary({ id: "unassigned", name: "Unassigned", ...overrides }),
 });
 
 function Where() {
@@ -90,34 +122,37 @@ function renderProjectsPage(path = "/organizations/org-1/projects") {
   );
 }
 
-const lastQuery = () => {
-  const calls = (projectService.listProjectSummaries as jest.Mock).mock.calls;
-  return calls[calls.length - 1][1];
+const lastQuery = (): ProjectSummaryQuery => {
+  const call = listSummaries.mock.lastCall;
+  if (call === undefined) {
+    throw new Error("Expected a project summary request");
+  }
+  return call[1];
 };
 
 describe("listProjectSummaries request", () => {
   it("sends first and after as strings, because Elide declares them as StringOrInt, which only accepts string values", async () => {
-    const { apiPost } = jest.requireMock("@/modules/api/apiWrapper");
-    apiPost.mockResolvedValue({ isError: false, data: { organization: { edges: [] } } });
-    const actual = jest.requireActual("../projectService").default;
+    apiPostMock.mockResolvedValue({ isError: false, responseCode: 200, data: { organization: { edges: [] } } });
+    const actual = jest.requireActual<typeof import("../projectService")>("../projectService");
 
-    await actual.listProjectSummaries("org-1", { sort: "+name", page: 3, pageSize: 24 });
+    await actual.default.listProjectSummaries("org-1", { sort: "+name", page: 3, pageSize: 24 });
 
-    const body = apiPost.mock.calls[0][1];
-    expect(body.variables.first).toBe("24");
-    expect(body.variables.after).toBe("48");
+    const body = recordOf(apiPostMock.mock.calls[0][1]);
+    const variables = recordOf(body.variables);
+    expect(variables.first).toBe("24");
+    expect(variables.after).toBe("48");
     expect(body.query).toContain("$first: StringOrInt");
   });
 
   it("leaves the filter out entirely when there is none, because Elide rejects a null filter", async () => {
-    const { apiPost } = jest.requireMock("@/modules/api/apiWrapper");
-    apiPost.mockResolvedValue({ isError: false, data: { organization: { edges: [] } } });
-    const actual = jest.requireActual("../projectService").default;
+    apiPostMock.mockResolvedValue({ isError: false, responseCode: 200, data: { organization: { edges: [] } } });
+    const actual = jest.requireActual<typeof import("../projectService")>("../projectService");
 
-    await actual.listProjectSummaries("org-1", { sort: "+name", page: 1, pageSize: 24 });
+    await actual.default.listProjectSummaries("org-1", { sort: "+name", page: 1, pageSize: 24 });
 
-    const body = apiPost.mock.calls[apiPost.mock.calls.length - 1][1];
-    expect(body.variables).not.toHaveProperty("filter");
+    const calls = apiPostMock.mock.calls;
+    const body = recordOf(calls[calls.length - 1][1]);
+    expect(recordOf(body.variables)).not.toHaveProperty("filter");
     expect(body.query).not.toContain("$filter");
   });
 });
@@ -157,14 +192,14 @@ describe("buildProjectSummaryFilter", () => {
   });
 });
 
-const counts = { all: 50, attention: 3, mine: 2, empty: 1, stale: 4 };
+const counts: ProjectIndexCounts = { all: 50, attention: 3, mine: 2, empty: 1, stale: 4 };
 
 describe("ProjectsPage", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     sessionStorage.clear();
     localStorage.clear();
-    (projectService.listProjectSummaries as jest.Mock).mockResolvedValue(
+    listSummaries.mockResolvedValue(
       page(
         [
           summary({ id: "a", name: "Billing API" }),
@@ -173,12 +208,9 @@ describe("ProjectsPage", () => {
         50
       )
     );
-    (projectService.getProjectIndexCounts as jest.Mock).mockResolvedValue({ isError: false, data: counts });
-    (projectService.getUnassignedSummary as jest.Mock).mockResolvedValue({
-      isError: false,
-      data: summary({ id: "unassigned", name: "Unassigned", workspaceCount: 0 }),
-    });
-    (projectService.getCurrentGroups as jest.Mock).mockResolvedValue(["devs"]);
+    projectCounts.mockResolvedValue(countsResponse(counts));
+    unassignedSummary.mockResolvedValue(unassignedResponse({ workspaceCount: 0 }));
+    currentGroups.mockResolvedValue(["devs"]);
   });
 
   it("requests the first page sorted by attention and shows the total in the title", async () => {
@@ -207,17 +239,17 @@ describe("ProjectsPage", () => {
     renderProjectsPage();
     await screen.findByText("Billing API");
 
-    expect((projectService.listProjectSummaries as jest.Mock).mock.calls).toHaveLength(1);
+    expect(listSummaries.mock.calls).toHaveLength(1);
     expect(lastQuery()).toMatchObject({ groups: ["devs"] });
   });
 
   it("shows the newest answer when an older, slower one arrives last", async () => {
-    let releaseFirst: (value: unknown) => void = () => undefined;
-    (projectService.listProjectSummaries as jest.Mock)
-      .mockReturnValueOnce(new Promise((resolve) => (releaseFirst = resolve)))
+    let releaseFirst: (value: ApiResponse<ProjectSummaryPage>) => void = () => undefined;
+    listSummaries
+      .mockReturnValueOnce(new Promise<ApiResponse<ProjectSummaryPage>>((resolve) => (releaseFirst = resolve)))
       .mockResolvedValue(page([summary({ id: "new", name: "Newer answer" })], 1));
     renderProjectsPage();
-    await waitFor(() => expect(projectService.listProjectSummaries).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(listSummaries).toHaveBeenCalledTimes(1));
 
     fireEvent.click(await screen.findByRole("button", { name: /Needs attention\s*3/ }));
     await screen.findByText("Newer answer");
@@ -267,10 +299,7 @@ describe("ProjectsPage", () => {
   });
 
   it("shows cards for a small catalogue and a table for a large one, and a saved choice wins", async () => {
-    (projectService.getProjectIndexCounts as jest.Mock).mockResolvedValue({
-      isError: false,
-      data: { ...counts, all: 6 },
-    });
+    projectCounts.mockResolvedValue(countsResponse({ ...counts, all: 6 }));
     const { unmount } = renderProjectsPage();
     await screen.findByText("Billing API");
     await waitFor(() => expect(screen.queryByRole("table")).not.toBeInTheDocument());
@@ -301,9 +330,7 @@ describe("ProjectsPage", () => {
 
   it("asks the server for the next page instead of paging locally", async () => {
     localStorage.setItem("terrakube-projects-view", "table");
-    (projectService.listProjectSummaries as jest.Mock).mockResolvedValue(
-      page([summary({ id: "a", name: "Billing API" })], 120)
-    );
+    listSummaries.mockResolvedValue(page([summary({ id: "a", name: "Billing API" })], 120));
     renderProjectsPage();
     await screen.findByText("Billing API");
 
@@ -328,10 +355,10 @@ describe("ProjectsPage", () => {
       await act(async () => {
         await jest.advanceTimersByTimeAsync(400);
       });
-      const calls = (projectService.listProjectSummaries as jest.Mock).mock.calls.length;
+      const calls = listSummaries.mock.calls.length;
 
       fireEvent.change(screen.getByRole("textbox", { name: "Search projects by name" }), { target: { value: "bill" } });
-      expect((projectService.listProjectSummaries as jest.Mock).mock.calls.length).toBe(calls);
+      expect(listSummaries.mock.calls.length).toBe(calls);
       await act(async () => {
         await jest.advanceTimersByTimeAsync(400);
       });
@@ -343,10 +370,7 @@ describe("ProjectsPage", () => {
   });
 
   it("shows workspaces that are in no project as an Unassigned entry", async () => {
-    (projectService.getUnassignedSummary as jest.Mock).mockResolvedValue({
-      isError: false,
-      data: summary({ id: "unassigned", name: "Unassigned", workspaceCount: 41, attentionCount: 3 }),
-    });
+    unassignedSummary.mockResolvedValue(unassignedResponse({ workspaceCount: 41, attentionCount: 3 }));
     localStorage.setItem("terrakube-projects-view", "cards");
 
     renderProjectsPage();
@@ -393,11 +417,8 @@ describe("ProjectsPage", () => {
 
   it("keeps the Unassigned entry in table view when the first page is full", async () => {
     const full = Array.from({ length: 50 }, (_, index) => summary({ id: `p${index}`, name: `Project ${index}` }));
-    (projectService.listProjectSummaries as jest.Mock).mockResolvedValue(page(full, 80));
-    (projectService.getUnassignedSummary as jest.Mock).mockResolvedValue({
-      isError: false,
-      data: summary({ id: "unassigned", name: "Unassigned", workspaceCount: 41 }),
-    });
+    listSummaries.mockResolvedValue(page(full, 80));
+    unassignedSummary.mockResolvedValue(unassignedResponse({ workspaceCount: 41 }));
     renderProjectsPage();
 
     expect(await screen.findByText("Project 49")).toBeInTheDocument();
@@ -405,10 +426,7 @@ describe("ProjectsPage", () => {
   });
 
   it("does not show the Unassigned entry while filtering", async () => {
-    (projectService.getUnassignedSummary as jest.Mock).mockResolvedValue({
-      isError: false,
-      data: summary({ id: "unassigned", name: "Unassigned", workspaceCount: 41 }),
-    });
+    unassignedSummary.mockResolvedValue(unassignedResponse({ workspaceCount: 41 }));
     localStorage.setItem("terrakube-projects-view", "cards");
     renderProjectsPage();
     await screen.findByText("Unassigned");
@@ -421,25 +439,20 @@ describe("ProjectsPage", () => {
   it("shows a no-match state with a way to clear the search", async () => {
     renderProjectsPage();
     await screen.findByText("Billing API");
-    (projectService.listProjectSummaries as jest.Mock).mockResolvedValue(page([]));
+    listSummaries.mockResolvedValue(page([]));
 
     fireEvent.change(screen.getByRole("textbox", { name: "Search projects by name" }), { target: { value: "pay" } });
 
     expect(await screen.findByText('No projects match "pay".')).toBeInTheDocument();
     expect(screen.queryByText(/groups workspaces so a team/)).not.toBeInTheDocument();
-    (projectService.listProjectSummaries as jest.Mock).mockResolvedValue(
-      page([summary({ id: "a", name: "Billing API" })])
-    );
+    listSummaries.mockResolvedValue(page([summary({ id: "a", name: "Billing API" })]));
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     await waitFor(() => expect(lastQuery()).toMatchObject({ search: "" }));
   });
 
   it("shows the empty state when the organization has no projects", async () => {
-    (projectService.listProjectSummaries as jest.Mock).mockResolvedValue(page([]));
-    (projectService.getProjectIndexCounts as jest.Mock).mockResolvedValue({
-      isError: false,
-      data: { all: 0, attention: 0, mine: 0, empty: 0, stale: 0 },
-    });
+    listSummaries.mockResolvedValue(page([]));
+    projectCounts.mockResolvedValue(countsResponse({ all: 0, attention: 0, mine: 0, empty: 0, stale: 0 }));
 
     renderProjectsPage();
 
@@ -448,12 +461,12 @@ describe("ProjectsPage", () => {
   });
 
   it("never shows a count it could not load as 0, and offers a retry", async () => {
-    (projectService.getProjectIndexCounts as jest.Mock).mockResolvedValue({ isError: true, data: undefined });
+    projectCounts.mockResolvedValue(countsFailure());
     renderProjectsPage();
 
     expect(await screen.findByText("Counts unavailable.")).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Filter projects" })).toHaveTextContent("All -");
-    (projectService.getProjectIndexCounts as jest.Mock).mockResolvedValue({ isError: false, data: counts });
+    projectCounts.mockResolvedValue(countsResponse(counts));
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByText("Counts unavailable.")).not.toBeInTheDocument());
   });
@@ -461,7 +474,7 @@ describe("ProjectsPage", () => {
   it("creates a project and reloads the list", async () => {
     renderProjectsPage();
     await screen.findByText("Billing API");
-    (projectService.createProject as jest.Mock).mockResolvedValue(undefined);
+    createProject.mockResolvedValue(undefined);
 
     fireEvent.click(screen.getByRole("button", { name: /New project/ }));
     const dialog = await screen.findByRole("dialog");
@@ -548,7 +561,7 @@ describe("ProjectsPage", () => {
     });
 
     it("links the attention count and the policy of a table row, and shows the description", async () => {
-      (projectService.listProjectSummaries as jest.Mock).mockResolvedValue(
+      listSummaries.mockResolvedValue(
         page(
           [
             summary({

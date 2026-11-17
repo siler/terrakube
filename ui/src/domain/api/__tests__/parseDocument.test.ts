@@ -1,5 +1,5 @@
 import { ResponseShapeError } from "@/modules/api/responseShapeError";
-import { parseApiDocument } from "../parseDocument";
+import { createdResourceId, parseApiDocument } from "../parseDocument";
 
 describe("parseApiDocument", () => {
   it.each([
@@ -45,4 +45,17 @@ describe("parseApiDocument", () => {
     expect(() => parseApiDocument(body)).toThrow("Expected a JSON:API document");
     expect(() => parseApiDocument(body)).toThrow(ResponseShapeError);
   });
+});
+
+describe("createdResourceId", () => {
+  it("returns the id of a JSON:API create response", () => {
+    expect(createdResourceId({ data: { type: "policy_set", id: "ps-1" } })).toBe("ps-1");
+  });
+
+  it.each([undefined, null, "ps-1", {}, { data: null }, { data: [] }, { data: { id: 7 } }, { data: { id: "" } }])(
+    "returns undefined for %p",
+    (body) => {
+      expect(createdResourceId(body)).toBeUndefined();
+    }
+  );
 });
