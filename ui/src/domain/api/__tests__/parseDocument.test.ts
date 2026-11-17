@@ -1,3 +1,4 @@
+import { ResponseShapeError } from "@/modules/api/responseShapeError";
 import { parseApiDocument } from "../parseDocument";
 
 describe("parseApiDocument", () => {
@@ -42,5 +43,6 @@ describe("parseApiDocument", () => {
     ["sparse linkage", { data: { id: "p1", relationships: { r: { data: [, { id: "v1" }] } } } }],
   ])("rejects %s", (_, body) => {
     expect(() => parseApiDocument(body)).toThrow("Expected a JSON:API document");
+    expect(() => parseApiDocument(body)).toThrow(ResponseShapeError);
   });
 });

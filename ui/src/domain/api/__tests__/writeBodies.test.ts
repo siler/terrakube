@@ -1,0 +1,90 @@
+import type { CreateBody, FormValues, RelationshipBody, UpdateBody } from "../writeBodies";
+
+// These are compile-time checks: `npx tsc -p tsconfig.test.json` fails if an expected error disappears.
+describe("write bodies", () => {
+  it("strips optionality and null from FormValues", () => {
+    const folder: FormValues<"workspace">["folder"] = "/";
+    // @ts-expect-error the API's null is stripped
+    const nulled: FormValues<"workspace">["folder"] = null;
+    // @ts-expect-error the API's optional marker is stripped, so every attribute is required
+    const partial: FormValues<"workspace"> = {};
+    expect([folder, nulled, partial]).toEqual(["/", null, {}]);
+  });
+
+  it("accepts bodies the schema describes", () => {
+    const create: CreateBody<"workspace"> = {
+      data: {
+        type: "workspace",
+        attributes: { name: "ws", executionMode: "remote" },
+        relationships: {
+          vcs: { data: { type: "vcs", id: "v" } },
+          ssh: { data: null },
+          workspaceTag: { data: [{ type: "workspacetag", id: "t" }] },
+        },
+      },
+    };
+    const noAttributes: CreateBody<"policy_attachment"> = {
+      data: { type: "policy_attachment", relationships: { tag: { data: { type: "tag", id: "t" } } } },
+    };
+    const update: UpdateBody<"job"> = { data: { type: "job", id: "1", attributes: { status: "approved" } } };
+    const toOne: RelationshipBody<"workspace", "project"> = { data: { type: "project", id: "p" } };
+    const cleared: RelationshipBody<"workspace", "project"> = { data: null };
+    const toMany: RelationshipBody<"notification_configuration", "templates"> = {
+      data: [{ type: "template", id: "t" }],
+    };
+
+    expect([create, noAttributes, update, toOne, cleared, toMany]).toHaveLength(6);
+  });
+
+  it("rejects bodies the schema does not describe", () => {
+    const unknownAttribute: UpdateBody<"workspace"> = {
+      // @ts-expect-error address is not a workspace attribute
+      data: { type: "workspace", id: "1", attributes: { address: "x" } },
+    };
+    // @ts-expect-error an update names the resource it changes
+    const noId: UpdateBody<"workspace"> = { data: { type: "workspace", attributes: { name: "ws" } } };
+    // @ts-expect-error the body's type is the resource's type
+    const wrongType: CreateBody<"workspace"> = { data: { type: "project", attributes: {} } };
+    // @ts-expect-error not one of JobStatus's values
+    const wrongValue: UpdateBody<"job"> = { data: { type: "job", id: "1", attributes: { status: "done" } } };
+    const wrongLinkage: CreateBody<"workspace"> = {
+      // @ts-expect-error vcs points at vcs, not ssh
+      data: { type: "workspace", attributes: {}, relationships: { vcs: { data: { type: "ssh", id: "s" } } } },
+    };
+    const unknownRelationship: CreateBody<"workspace"> = {
+      // @ts-expect-error step is a job relationship, not a workspace one
+      data: { type: "workspace", attributes: {}, relationships: { step: { data: [] } } },
+    };
+    const manyAsOne: CreateBody<"workspace"> = {
+      data: {
+        type: "workspace",
+        attributes: {},
+        // @ts-expect-error workspaceTag is to-many
+        relationships: { workspaceTag: { data: { type: "workspacetag", id: "t" } } },
+      },
+    };
+    const unknownId = (): string | undefined => undefined;
+    const maybeId = unknownId();
+    // @ts-expect-error an id that may be undefined is neither an update nor a server-named create
+    const unsureUpdate: CreateBody<"workspace"> | UpdateBody<"workspace"> = {
+      data: { type: "workspace", id: maybeId },
+    };
+    // @ts-expect-error project is to-one
+    const oneAsMany: RelationshipBody<"workspace", "project"> = { data: [{ type: "project", id: "p" }] };
+    // @ts-expect-error a to-many relationship is cleared with [], not null
+    const nullMany: RelationshipBody<"notification_configuration", "templates"> = { data: null };
+
+    expect([
+      unknownAttribute,
+      noId,
+      wrongType,
+      wrongValue,
+      wrongLinkage,
+      unknownRelationship,
+      manyAsOne,
+      unsureUpdate,
+      oneAsMany,
+      nullMany,
+    ]).toHaveLength(10);
+  });
+});

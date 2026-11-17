@@ -1,5 +1,6 @@
 import { apiPost } from "@/modules/api/apiWrapper";
 import projectService from "../projectService";
+import { successData } from "@/testUtils/apiResponse";
 
 jest.mock("@/modules/api/apiWrapper", () => ({ apiPost: jest.fn() }));
 jest.mock("@/config/axiosConfig", () => ({ __esModule: true, default: {} }));
@@ -42,7 +43,7 @@ describe("listCollectionsForProject", () => {
 
     expect(post.mock.calls[0][1].variables.filter).toBe(`scope=='PROJECT';project.id=="p\\"1"`);
     expect(post.mock.calls[0][1].query).toContain('item(first: "1", after: "0")');
-    expect(result.data).toEqual([
+    expect(successData(result)).toEqual([
       { id: "c1", name: "Shared", description: undefined, priority: 3, variableCount: 7, referenceId: "r1" },
     ]);
   });

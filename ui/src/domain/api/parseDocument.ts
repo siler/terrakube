@@ -1,4 +1,5 @@
 import type { ApiDocument } from "./flattenDocument";
+import { ResponseShapeError } from "@/modules/api/responseShapeError";
 import { isArrayOf, isRecord } from "@/modules/utils/typeGuards";
 
 type Resource = Exclude<ApiDocument["data"], null | unknown[]>;
@@ -41,10 +42,10 @@ const isApiDocument = (value: unknown): value is ApiDocument => {
   return dataValid && (included === undefined || isArrayOf(included, isIncludedResource));
 };
 
-/** Returns the body as a JSON:API document, or throws when the server sent something else. */
+/** Returns the body as a JSON:API document, or throws a {@link ResponseShapeError} when the server sent something else. */
 export const parseApiDocument = (value: unknown): ApiDocument => {
   if (!isApiDocument(value)) {
-    throw new Error("Expected a JSON:API document in the response");
+    throw new ResponseShapeError("Expected a JSON:API document in the response");
   }
   return value;
 };

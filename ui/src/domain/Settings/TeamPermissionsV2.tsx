@@ -3,7 +3,7 @@ import { Checkbox, Form, Typography } from "antd";
 import SettingsSection from "@/components/settings/SettingsSection/SettingsSection";
 import { RadioChoices } from "@/components/settings/RadioChoices";
 import type { TeamRole } from "../types";
-import { teamRoles } from "./teamRoles";
+import { isTeamRole, TEAM_ROLES, teamRoles } from "./teamRoles";
 import "./TeamsTagsVariables.css";
 
 type TeamPermissionsV2Props = {
@@ -141,7 +141,9 @@ const permissionCategories: PermissionCategory[] = [
 
 export const TeamPermissionsV2: React.FC<TeamPermissionsV2Props> = ({ managePermissions }) => {
   const form = Form.useFormInstance();
-  const role: TeamRole = Form.useWatch("role", form) || "custom";
+  const watchedRole: unknown = Form.useWatch("role", form);
+  // An unset or unrecognised role leaves every permission editable rather than applying a preset.
+  const role: TeamRole = isTeamRole(watchedRole) ? watchedRole : "custom";
 
   // When a preset role is selected, update individual permission fields
   useEffect(() => {
@@ -158,10 +160,10 @@ export const TeamPermissionsV2: React.FC<TeamPermissionsV2Props> = ({ managePerm
           <RadioChoices
             disabled={!managePermissions}
             aria-label="Role"
-            options={(Object.entries(teamRoles) as [TeamRole, (typeof teamRoles)["admin"]][]).map(([value, r]) => ({
+            options={TEAM_ROLES.map((value) => ({
               value,
-              label: r.label,
-              help: r.description,
+              label: teamRoles[value].label,
+              help: teamRoles[value].description,
             }))}
           />
         </Form.Item>

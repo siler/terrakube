@@ -51,7 +51,7 @@ export async function getWorkspaceVariableData(
     }`,
     variables: { orgId: organizationId, workspaceId },
   };
-  const result = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const result = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
@@ -60,7 +60,6 @@ export async function getWorkspaceVariableData(
       isError: true,
       responseCode: result.responseCode,
       error: result.error,
-      data: { variables: [], globals: [], collections: [] },
     };
   }
   const org = result.data?.organization?.edges?.[0]?.node ?? {};

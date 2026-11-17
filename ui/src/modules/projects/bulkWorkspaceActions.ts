@@ -136,7 +136,7 @@ export async function findWaitingRuns(orgId: string, workspaceIds: string[]): Pr
     }`,
     variables: { orgId, filter: `status=='waitingApproval';workspace.id=in=(${ids})` },
   };
-  const result = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const result = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });

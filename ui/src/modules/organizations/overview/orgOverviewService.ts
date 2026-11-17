@@ -46,6 +46,7 @@ export async function loadOrgOverview(orgId: string): Promise<OrgOverview> {
       }`,
       variables: { orgId, first: String(RECENT) },
     },
+    (data) => data,
     { dataWrapped: true, contentType: "application/json" }
   );
   if (result.isError) throw new Error(result.error?.message ?? "The request failed");

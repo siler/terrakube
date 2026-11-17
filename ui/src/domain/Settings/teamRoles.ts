@@ -1,4 +1,11 @@
+import { isOneOf } from "@/modules/utils/typeGuards";
 import type { TeamRole } from "../types";
+
+/** Every role a team can hold, in the order the role picker lists them. */
+export const TEAM_ROLES = ["admin", "write", "plan", "read", "custom"] as const satisfies readonly TeamRole[];
+
+/** Narrows a stored or watched role value to a known role. */
+export const isTeamRole = (value: unknown): value is TeamRole => isOneOf(TEAM_ROLES, value);
 
 // Shared with the team list so a role reads the same everywhere.
 // Tag colors meet 4.5:1 in both themes (antd orange does not); custom is neutral.

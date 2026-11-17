@@ -119,7 +119,7 @@ export default function OrganizationsDetailPage({ organizationName, setOrganizat
       const response = await workspaceService.listWorkspacePage(request, includeStatusCounts);
       if (sequence !== requestSequence.current) return;
 
-      if (response.isError || !response.data) {
+      if (response.isError) {
         if (!loadedOnce.current) {
           setError({
             title: response.error?.status || "Failed to load workspaces",

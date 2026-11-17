@@ -139,7 +139,7 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
         page: currentPage,
         pageSize: effectivePageSize,
       });
-      return { ...response, data: response.data && { ...response.data, seq } };
+      return response.isError ? response : { ...response, data: { ...response.data, seq } };
     },
     onReturn: (data) => {
       if (data.seq !== requestSeq.current) return;

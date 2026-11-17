@@ -1,31 +1,44 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import axiosInstance from "@/config/axiosConfig";
-import type { Team } from "@/domain/types";
+import { api, fields } from "@/domain/generated/apiPaths";
+import type { Row } from "@/domain/api/fieldSelection";
+import { isReady, type MaybeId } from "@/domain/api/jsonApiReads";
+import { useApiQuery } from "@/modules/api/apiQuery";
 
-/**
- * Query keys for an organization's teams. Keys for data that belongs to an organization start with
- * `["organization", orgId, ...]`, so one organization's data can be invalidated or dropped as a whole.
- * Invalidate `teamKeys.list(orgId)` after any change to the teams.
- */
-export const teamKeys = {
-  list: (organizationId: string | undefined) => ["organization", organizationId, "teams"] as const,
-};
+// The permission summary lists what a custom role grants, so every right it can name is selected.
+const TEAM_FIELDS = fields.team(
+  "name",
+  "role",
+  "manageWorkspace",
+  "manageState",
+  "manageModule",
+  "manageProvider",
+  "manageTemplate",
+  "manageVcs",
+  "manageCollection",
+  "managePolicies",
+  "planJob",
+  "approveJob",
+  "destroyJob"
+);
 
-export function useTeams(organizationId: string | undefined) {
-  return useQuery({
-    queryKey: teamKeys.list(organizationId),
-    queryFn: async (): Promise<Team[]> => {
-      const response = await axiosInstance.get(`organization/${organizationId}/team`);
-      return response.data.data;
-    },
-    enabled: Boolean(organizationId),
-  });
+/** An organization team as the settings table lists it. */
+export type TeamRow = Row<typeof TEAM_FIELDS>;
+
+/** Reads an organization's teams; waits while `organizationId` is still loading. */
+export function useTeams(organizationId: MaybeId) {
+  return useApiQuery(api.organization(organizationId).team().select(TEAM_FIELDS));
 }
 
-/** Refetches the team list; call it after a team was created or edited outside these hooks. */
-export function useInvalidateTeams(organizationId: string | undefined) {
+/** Refetches every read of the team list; call it after a team was created or edited outside these hooks. */
+export function useInvalidateTeams(organizationId: MaybeId) {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: teamKeys.list(organizationId) });
+  return async () => {
+    const teams = api.organization(organizationId).team();
+    if (isReady(teams)) {
+      await queryClient.invalidateQueries({ queryKey: teams.key() });
+    }
+  };
 }
 
 type DeleteTeamCallbacks = {
@@ -38,7 +51,7 @@ type DeleteTeamCallbacks = {
  * `mutate()`: the editor navigates to the list right after asking for a delete, which unmounts the page, and
  * `mutate()` callbacks are skipped once their component is gone. These run either way.
  */
-export function useDeleteTeam(organizationId: string | undefined, callbacks: DeleteTeamCallbacks = {}) {
+export function useDeleteTeam(organizationId: string, callbacks: DeleteTeamCallbacks = {}) {
   const invalidateTeams = useInvalidateTeams(organizationId);
   return useMutation({
     mutationFn: (teamId: string) => axiosInstance.delete(`organization/${organizationId}/team/${teamId}`),

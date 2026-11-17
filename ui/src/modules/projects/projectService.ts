@@ -61,18 +61,13 @@ async function listProjects(organizationId: string): Promise<ApiResponse<Project
     }`,
   };
 
-  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
 
   if (tempData.isError) {
-    return {
-      isError: true,
-      responseCode: tempData.responseCode,
-      error: tempData.error,
-      data: [],
-    };
+    return tempData;
   }
 
   const edges = tempData.data?.organization?.edges?.[0]?.node?.project?.edges ?? [];
@@ -169,18 +164,13 @@ async function getProject(organizationId: string, projectId: string): Promise<Ap
     }`,
   };
 
-  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
 
   if (tempData.isError) {
-    return {
-      isError: true,
-      responseCode: tempData.responseCode,
-      error: tempData.error,
-      data: { id: "", name: "" },
-    };
+    return tempData;
   }
 
   const organization = tempData.data?.organization?.edges?.[0]?.node;

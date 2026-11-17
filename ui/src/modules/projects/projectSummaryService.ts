@@ -99,7 +99,7 @@ export async function listProjectSummaries(
     },
   };
 
-  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
@@ -109,7 +109,6 @@ export async function listProjectSummaries(
       isError: true,
       responseCode: tempData.responseCode,
       error: tempData.error,
-      data: { items: [], totalRecords: 0 },
     };
   }
 
@@ -139,7 +138,7 @@ export async function getProjectSummary(
     pageSize: 1,
   });
   if (result.isError) {
-    return { isError: true, responseCode: result.responseCode, error: result.error, data: null };
+    return { isError: true, responseCode: result.responseCode, error: result.error };
   }
   return { isError: false, responseCode: result.responseCode, data: result.data?.items[0] ?? null };
 }
@@ -175,12 +174,11 @@ export async function getProjectIndexCounts(
       ...Object.fromEntries(filtered.map((alias) => [alias, filters[alias]])),
     },
   };
-  const result = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const result = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
-  const empty: ProjectIndexCounts = { all: 0, attention: 0, mine: 0, empty: 0, stale: 0 };
-  if (result.isError) return { isError: true, responseCode: result.responseCode, error: result.error, data: empty };
+  if (result.isError) return { isError: true, responseCode: result.responseCode, error: result.error };
   const node = result.data?.organization?.edges?.[0]?.node ?? {};
   const total = (alias: string) => node[alias]?.pageInfo?.totalRecords ?? 0;
   return {
@@ -222,7 +220,7 @@ export async function getUnassignedSummary(organizationId: string): Promise<ApiR
     }`,
     variables: { orgId: organizationId },
   };
-  const result = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const result = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
@@ -250,7 +248,7 @@ export async function getUnassignedSummary(organizationId: string): Promise<ApiR
     noRunStatusCount: 0,
     teamCount: 0,
   };
-  if (result.isError) return { isError: true, responseCode: result.responseCode, error: result.error, data: blank };
+  if (result.isError) return { isError: true, responseCode: result.responseCode, error: result.error };
   const node = result.data?.organization?.edges?.[0]?.node ?? {};
   const total = (alias: string) => node[alias]?.pageInfo?.totalRecords ?? 0;
   return {
@@ -298,12 +296,12 @@ export async function getDelivery(
       filter: `workspace.project.id==${quoteRsql(projectId)};createdDate=ge=${since}`,
     },
   };
-  const result = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const result = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
   if (result.isError) {
-    return { isError: true, responseCode: result.responseCode, error: result.error, data: undefined as never };
+    return { isError: true, responseCode: result.responseCode, error: result.error };
   }
   const connection = result.data?.organization?.edges?.[0]?.node?.job;
   const jobs: DeliveryJob[] = (connection?.edges ?? []).map((edge: any) => edge.node);
@@ -352,12 +350,12 @@ async function listProjectWorkspaceBriefs(
       filter: `project.id==${quoteRsql(projectId)}${extraFilter ? `;${extraFilter}` : ""}`,
     },
   };
-  const result = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const result = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
   if (result.isError) {
-    return { isError: true, responseCode: result.responseCode, error: result.error, data: [] };
+    return { isError: true, responseCode: result.responseCode, error: result.error };
   }
   const edges = result.data?.organization?.edges?.[0]?.node?.workspace?.edges ?? [];
   return {

@@ -27,7 +27,10 @@ export async function getDeletePreflight(organizationId: string, projectId: stri
     variables: { orgId: organizationId },
   };
   const [policies, access, collections, tags] = await Promise.all([
-    apiPost<unknown, any>("/graphql/api/v1", body, { dataWrapped: true, contentType: "application/json" }),
+    apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
+      dataWrapped: true,
+      contentType: "application/json",
+    }),
     getProjectSummary(organizationId, projectId),
     listCollectionsForProject(organizationId, projectId),
     listProjectDefaultTags(organizationId, projectId).catch(() => []),
@@ -52,7 +55,7 @@ export async function getDeletePreflight(organizationId: string, projectId: stri
     teamCount: access.isError ? null : (access.data?.teamCount ?? null),
     attachments,
     exemptions,
-    collections: (collections.data ?? [])
+    collections: (collections.isError ? [] : collections.data)
       .filter((item) => item.referenceId)
       .map((item) => ({ id: item.id, name: item.name, referenceId: item.referenceId as string })),
     defaultTagCount: tags.length,

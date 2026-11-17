@@ -1,5 +1,6 @@
 import { apiPost } from "@/modules/api/apiWrapper";
 import projectService, { chipFilter } from "../projectService";
+import { successData } from "@/testUtils/apiResponse";
 
 jest.mock("@/modules/api/apiWrapper", () => ({ apiPost: jest.fn() }));
 jest.mock("@/config/axiosConfig", () => ({ __esModule: true, default: {} }));
@@ -52,7 +53,7 @@ describe("getProjectIndexCounts", () => {
 
     const result = await projectService.getProjectIndexCounts("org", ["O'Reilly Ops"]);
 
-    expect(result.data).toEqual({ all: 50, attention: 3, mine: 2, empty: 1, stale: 4 });
+    expect(successData(result)).toEqual({ all: 50, attention: 3, mine: 2, empty: 1, stale: 4 });
     expect(sent().query).not.toContain("O'Reilly");
     expect(sent().variables.mine).toBe(`projectAccess.name=in=("O'Reilly Ops")`);
     expect(sent().variables.attention).toBe("attentionCount=gt=0");
@@ -64,7 +65,7 @@ describe("getProjectIndexCounts", () => {
     const result = await projectService.getProjectIndexCounts("org", []);
 
     expect(sent().query).not.toContain("mine: projectSummary");
-    expect(result.data?.mine).toBe(0);
+    expect(successData(result).mine).toBe(0);
   });
 });
 
@@ -94,8 +95,8 @@ describe("getUnassignedSummary", () => {
 
     expect(sent().query).toContain("lastJobStatus=isnull=true");
     expect(sent().query).toContain("lastJobDate=isnull=false");
-    expect(result.data).toMatchObject({ id: "unassigned", workspaceCount: 9, neverRunCount: 4 });
-    expect(result.data?.lastRunAt).toBe("2026-11-01T10:00:00Z");
+    expect(successData(result)).toMatchObject({ id: "unassigned", workspaceCount: 9, neverRunCount: 4 });
+    expect(successData(result).lastRunAt).toBe("2026-11-01T10:00:00Z");
   });
 });
 
@@ -141,11 +142,11 @@ describe("getDelivery", () => {
   it("marks the count as cut short when Elide returned its limit of rows, and not before", async () => {
     post.mockResolvedValue(jobsResponse(500));
     const capped = await projectService.getDelivery("org", "p1");
-    expect(capped.data).toMatchObject({ runs: 500, partial: true });
+    expect(successData(capped)).toMatchObject({ runs: 500, partial: true });
 
     post.mockResolvedValue(jobsResponse(499));
     const exact = await projectService.getDelivery("org", "p1");
-    expect(exact.data).toMatchObject({ runs: 499, partial: false });
+    expect(successData(exact)).toMatchObject({ runs: 499, partial: false });
   });
 
   it("quotes the project id", async () => {

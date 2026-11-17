@@ -1,6 +1,6 @@
 import { axiosAuxiliary } from "@/config/axiosConfig";
 import { apiPost } from "@/modules/api/apiWrapper";
-import { ApiResponse } from "@/modules/api/types";
+import { ApiFailure, ApiResponse } from "@/modules/api/types";
 import {
   ListWorkspacesResponse,
   WorkspaceListItem,
@@ -11,6 +11,9 @@ import {
 } from "@/modules/workspaces/types";
 import formatSshUrl from "@/modules/workspaces/utils/formatSshUrl";
 import quoteRsql from "@/modules/workspaces/utils/quoteRsql";
+
+// The GraphQL bodies are read field by field below, with every field optional.
+const anyBody = (body: unknown): any => body;
 
 async function listWorkspaces(organizationId: string): Promise<ApiResponse<ListWorkspacesResponse>> {
   const body = {
@@ -63,23 +66,13 @@ async function listWorkspaces(organizationId: string): Promise<ApiResponse<ListW
         }`,
   };
 
-  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const tempData = await apiPost("/graphql/api/v1", body, anyBody, {
     dataWrapped: true,
     contentType: "application/json",
   });
 
   if (tempData.isError) {
-    return {
-      isError: tempData.isError,
-      responseCode: tempData.responseCode,
-      error: tempData.error,
-      originResponseCode: tempData.originResponseCode,
-      data: {
-        organizationId: "",
-        organizationName: "",
-        workspaces: [],
-      },
-    };
+    return tempData;
   }
   const organization = tempData.data.organization.edges[0].node;
   const includes = tempData.data.organization.edges[0].node.workspace.edges;
@@ -111,9 +104,8 @@ async function listWorkspaces(organizationId: string): Promise<ApiResponse<ListW
   });
 
   return {
-    isError: tempData.isError,
+    isError: false,
     responseCode: tempData.responseCode,
-    error: tempData.error,
     originResponseCode: tempData.originResponseCode,
     data: {
       organizationId: organization?.id,
@@ -212,7 +204,7 @@ function clearTagFilterCache() {
   TAG_MATCH_CACHE.key = "";
 }
 
-const TOO_MANY_TAG_MATCHES: ApiResponse<never> = {
+const TOO_MANY_TAG_MATCHES: ApiFailure = {
   isError: true,
   responseCode: 400,
   error: {
@@ -232,7 +224,7 @@ const TOO_MANY_TAG_MATCHES: ApiResponse<never> = {
  */
 async function tagFilterExpression(
   request: WorkspacePageRequest
-): Promise<{ expression?: string; failed?: ApiResponse<unknown> }> {
+): Promise<{ expression?: string; failed?: ApiFailure }> {
   const filters = request.tagFilters ?? [];
   if (filters.length <= 1) return { expression: filters[0] && tagPairExpression(filters[0]) };
 
@@ -265,7 +257,7 @@ async function tagFilterExpression(
     },
   };
 
-  const response = await apiPost<typeof body, any>("/graphql/api/v1", body, {
+  const response = await apiPost("/graphql/api/v1", body, anyBody, {
     dataWrapped: true,
     contentType: "application/json",
   });
@@ -288,29 +280,13 @@ async function tagFilterExpression(
   return { expression };
 }
 
-function failedPage(response: ApiResponse<unknown>): ApiResponse<WorkspacePageResponse> {
-  return {
-    isError: true,
-    responseCode: response.responseCode,
-    error: response.error,
-    originResponseCode: response.originResponseCode,
-    data: {
-      organizationName: "",
-      workspaces: [],
-      pageInfo: { hasNextPage: false, totalRecords: 0 },
-      statusCounts: {},
-      policyCounts: {},
-    },
-  };
-}
-
 async function listWorkspacePage(
   request: WorkspacePageRequest,
   includeStatusCounts = true
 ): Promise<ApiResponse<WorkspacePageResponse>> {
   const { expression: tagExpression, failed } = await tagFilterExpression(request);
   if (failed) {
-    return failedPage(failed);
+    return failed;
   }
   const filter = workspaceFilter(request, {}, tagExpression);
   // Facet counts: each dimension is counted with every other filter applied, but its own filter varied.
@@ -389,13 +365,13 @@ async function listWorkspacePage(
     },
   };
 
-  const response = await apiPost<typeof body, any>("/graphql/api/v1", body, {
+  const response = await apiPost("/graphql/api/v1", body, anyBody, {
     dataWrapped: true,
     contentType: "application/json",
   });
 
   if (response.isError) {
-    return failedPage(response);
+    return response;
   }
 
   const organization = response.data?.organization?.edges?.[0]?.node;

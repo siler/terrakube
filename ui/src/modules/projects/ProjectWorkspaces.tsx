@@ -174,7 +174,7 @@ export default function ProjectWorkspaces({
       const response = await workspaceService.listWorkspacePage(request, true);
       if (sequence !== requestSequence.current) return;
 
-      if (response.isError || !response.data) {
+      if (response.isError) {
         if (!loaded) {
           setError({
             title: response.error?.status || "Failed to load workspaces",

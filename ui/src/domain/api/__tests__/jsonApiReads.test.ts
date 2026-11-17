@@ -5,6 +5,7 @@ import { api, fields } from "../../generated/apiPaths";
 import { ids, type Row } from "../fieldSelection";
 import { isReady, type ApiQuery, type MaybeId, type RowsOf } from "../jsonApiReads";
 import { axiosResponse } from "@/testUtils/fakeAxiosResponse";
+import { ResponseShapeError } from "@/modules/api/responseShapeError";
 
 // Names a member at compile time, so a missing one fails on the argument rather than yielding an unresolved type.
 const memberOf = <T>(_value: T, name: keyof T & string): string => name;
@@ -457,6 +458,8 @@ describe("api", () => {
     it("rejects a body that is not a JSON:API document", async () => {
       respond("<html>Bad gateway</html>");
       await expect(api.workspace("w").select("name")).rejects.toThrow("Expected a JSON:API document");
+      respond("<html>Bad gateway</html>");
+      await expect(api.workspace("w").select("name")).rejects.toThrow(ResponseShapeError);
 
       respond({ data: [{ type: "job", attributes: { status: "completed" } }] });
       await expect(api.workspace("w").job().select("status")).rejects.toThrow("Expected a JSON:API document");
