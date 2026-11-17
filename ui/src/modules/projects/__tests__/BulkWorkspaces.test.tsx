@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { axiosAuxiliary } from "@/config/axiosConfig";
 import { apiPost } from "@/modules/api/apiWrapper";
 import workspaceService from "@/modules/workspaces/workspaceService";
-import { WorkspaceListItem } from "@/modules/workspaces/types";
+import type { WorkspaceListItem } from "@/modules/workspaces/workspaceService";
 import projectService from "../projectService";
 import BulkWorkspaceBar from "../BulkWorkspaceBar";
 import {
@@ -46,6 +46,7 @@ const item = (id: string, overrides: Partial<WorkspaceListItem> = {}): Workspace
   name: `ws-${id}`,
   iacType: "terraform",
   source: "empty",
+  tags: [],
   ...overrides,
 });
 

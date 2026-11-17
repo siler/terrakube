@@ -1,4 +1,5 @@
 import axiosInstance from "@/config/axiosConfig";
+import type { CreateBody, UpdateBody } from "@/domain/api/writeBodies";
 import { apiPost } from "@/modules/api/apiWrapper";
 import { ApiResponse } from "@/modules/api/types";
 import { getProjectSummary } from "./projectSummaryService";
@@ -125,13 +126,13 @@ export async function addProjectAccess(
   role: string,
   permissions?: ProjectAccessPermissions
 ): Promise<void> {
-  const body = {
+  const body: CreateBody<"project_access"> = {
     data: {
       type: "project_access",
       attributes: {
         name: teamName,
         role,
-        ...(permissions ?? {}),
+        ...permissions,
       },
     },
   };
@@ -152,11 +153,11 @@ export async function updateProjectAccess(
   role: string,
   permissions?: ProjectAccessPermissions
 ): Promise<void> {
-  const body = {
+  const body: UpdateBody<"project_access"> = {
     data: {
       id: accessId,
       type: "project_access",
-      attributes: { role, ...(permissions ?? {}) },
+      attributes: { role, ...permissions },
     },
   };
   await axiosInstance.patch(`organization/${organizationId}/project/${projectId}/projectAccess/${accessId}`, body, {

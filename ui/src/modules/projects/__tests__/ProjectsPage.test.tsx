@@ -475,6 +475,7 @@ describe("ProjectsPage", () => {
     renderProjectsPage();
     await screen.findByText("Billing API");
     (projectService.createProject as jest.Mock).mockRejectedValue({
+      isAxiosError: true,
       message: "Request failed with status code 400",
       response: {
         status: 400,

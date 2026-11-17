@@ -1,21 +1,53 @@
 import { axiosAuxiliary } from "@/config/axiosConfig";
+import type { RelationshipBody } from "@/domain/api/writeBodies";
+import type { JobStatus, PolicyComplianceStatus } from "@/domain/generated/apiResources";
 import { apiPost } from "@/modules/api/apiWrapper";
 import { ApiFailure, ApiResponse } from "@/modules/api/types";
-import {
-  ListWorkspacesResponse,
-  WorkspaceListItem,
-  WorkspacePageRequest,
-  WorkspacePageResponse,
-  WorkspaceTagBinding,
-  WorkspaceTagFilter,
-} from "@/modules/workspaces/types";
+import { WorkspacePageRequest, WorkspaceTagBinding, WorkspaceTagFilter } from "@/modules/workspaces/types";
 import formatSshUrl from "@/modules/workspaces/utils/formatSshUrl";
 import quoteRsql from "@/modules/workspaces/utils/quoteRsql";
+
+/** A workspace as the organization and project workspace lists show it. */
+export type WorkspaceListItem = {
+  id: string;
+  name: string;
+  description?: string;
+  source: string;
+  normalizedSource?: string;
+  branch?: string;
+  terraformVersion?: string;
+  iacType: string;
+  lastStatus?: JobStatus;
+  lastRun?: string;
+  locked?: boolean;
+  policyComplianceStatus?: PolicyComplianceStatus;
+  tags: WorkspaceTagBinding[];
+  projectId?: string;
+  projectName?: string;
+  currentMonthlyCost?: number | null;
+  costCurrency?: string | null;
+  costUpdatedAt?: string | null;
+};
+
+type ListWorkspacesResult = {
+  organizationId: string;
+  organizationName: string;
+  workspaces: WorkspaceListItem[];
+};
+
+/** One server-side page of an organization's workspaces, with the filter facet counts. */
+export type WorkspacePageResult = {
+  organizationName: string;
+  workspaces: WorkspaceListItem[];
+  pageInfo: { endCursor?: string; hasNextPage: boolean; totalRecords: number };
+  statusCounts: Record<string, number>;
+  policyCounts: Record<string, number>;
+};
 
 // The GraphQL bodies are read field by field below, with every field optional.
 const anyBody = (body: unknown): any => body;
 
-async function listWorkspaces(organizationId: string): Promise<ApiResponse<ListWorkspacesResponse>> {
+async function listWorkspaces(organizationId: string): Promise<ApiResponse<ListWorkspacesResult>> {
   const body = {
     query: `{
           organization(ids: ["${organizationId}"]) {
@@ -134,8 +166,8 @@ function combineFilters(...filters: (string | undefined)[]): string | undefined 
   return filters.filter(Boolean).join(";") || undefined;
 }
 
-function toTagBindings(edges: any): WorkspaceTagBinding[] | undefined {
-  return edges?.map(({ node }: any) => ({ tagId: node.tagId, value: node.value ?? null }));
+function toTagBindings(edges: any): WorkspaceTagBinding[] {
+  return edges?.map(({ node }: any) => ({ tagId: node.tagId, value: node.value ?? null })) ?? [];
 }
 
 /** One tag filter as RSQL. Elide puts both predicates on one join alias, so they match the same binding. */
@@ -283,7 +315,7 @@ async function tagFilterExpression(
 async function listWorkspacePage(
   request: WorkspacePageRequest,
   includeStatusCounts = true
-): Promise<ApiResponse<WorkspacePageResponse>> {
+): Promise<ApiResponse<WorkspacePageResult>> {
   const { expression: tagExpression, failed } = await tagFilterExpression(request);
   if (failed) {
     return failed;
@@ -419,19 +451,17 @@ async function listWorkspacePage(
 
 // Used by the bulk move, which reports each workspace itself, so a failure must not take over the page.
 async function assignWorkspaceToProject(orgId: string, workspaceId: string, projectId: string): Promise<void> {
-  await axiosAuxiliary.patch(
-    `organization/${orgId}/workspace/${workspaceId}/relationships/project`,
-    { data: { type: "project", id: projectId } },
-    { headers: { "Content-Type": "application/vnd.api+json" } }
-  );
+  const body: RelationshipBody<"workspace", "project"> = { data: { type: "project", id: projectId } };
+  await axiosAuxiliary.patch(`organization/${orgId}/workspace/${workspaceId}/relationships/project`, body, {
+    headers: { "Content-Type": "application/vnd.api+json" },
+  });
 }
 
 async function removeWorkspaceFromProject(orgId: string, workspaceId: string): Promise<void> {
-  await axiosAuxiliary.patch(
-    `organization/${orgId}/workspace/${workspaceId}/relationships/project`,
-    { data: null },
-    { headers: { "Content-Type": "application/vnd.api+json" } }
-  );
+  const body: RelationshipBody<"workspace", "project"> = { data: null };
+  await axiosAuxiliary.patch(`organization/${orgId}/workspace/${workspaceId}/relationships/project`, body, {
+    headers: { "Content-Type": "application/vnd.api+json" },
+  });
 }
 
 const methods = {

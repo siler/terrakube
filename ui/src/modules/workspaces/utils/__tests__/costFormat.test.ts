@@ -6,7 +6,7 @@ import {
   formatMonthlyCost,
   parseCostAmount,
 } from "../costFormat";
-import { WorkspaceListItem } from "@/modules/workspaces/types";
+import type { WorkspaceListItem } from "@/modules/workspaces/workspaceService";
 
 describe("costFormat utilities", () => {
   it("parses numeric and string amounts safely", () => {
@@ -60,6 +60,7 @@ describe("costFormat utilities", () => {
         id: "w1",
         name: "prod-us",
         iacType: "terraform",
+        tags: [],
         source: "",
         projectId: "p1",
         projectName: "Core Platform",
@@ -70,6 +71,7 @@ describe("costFormat utilities", () => {
         id: "w2",
         name: "staging-us",
         iacType: "terraform",
+        tags: [],
         source: "",
         projectId: "p1",
         projectName: "Core Platform",
@@ -80,6 +82,7 @@ describe("costFormat utilities", () => {
         id: "w3",
         name: "prod-eu",
         iacType: "terraform",
+        tags: [],
         source: "",
         projectId: "p2",
         projectName: "EU Edge",
@@ -90,6 +93,7 @@ describe("costFormat utilities", () => {
         id: "w4",
         name: "unpriced-ws",
         iacType: "terraform",
+        tags: [],
         source: "",
         projectId: "p2",
         projectName: "EU Edge",

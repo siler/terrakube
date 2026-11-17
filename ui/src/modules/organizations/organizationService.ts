@@ -134,6 +134,8 @@ async function listOrganizationTags(organizationId: string): Promise<TagModel[]>
   }));
 }
 
+export type { TagModel };
+
 const methods = {
   listOrganizationSummaries,
   getOrganizationNameGraphQL,

@@ -1,4 +1,5 @@
 import axiosInstance from "@/config/axiosConfig";
+import type { CreateBody, UpdateBody } from "@/domain/api/writeBodies";
 import { apiPost } from "@/modules/api/apiWrapper";
 import { ApiResponse } from "@/modules/api/types";
 import { ProjectModel } from "@/domain/types";
@@ -39,6 +40,9 @@ export * from "./projectAccessService";
 export * from "./projectConfigService";
 export * from "./projectDeleteService";
 export * from "./projectVariablesService";
+
+/** A project as the project pages and pickers show it. */
+export type Project = ProjectModel;
 
 async function listProjects(organizationId: string): Promise<ApiResponse<ProjectModel[]>> {
   const body = {
@@ -84,7 +88,7 @@ async function listProjects(organizationId: string): Promise<ApiResponse<Project
 }
 
 async function createProject(organizationId: string, data: { name: string; description?: string }): Promise<void> {
-  const body = {
+  const body: CreateBody<"project"> = {
     data: {
       type: "project",
       attributes: {
@@ -112,7 +116,7 @@ async function updateProject(
     ownerTeam?: string | null;
   }
 ): Promise<void> {
-  const body = {
+  const body: UpdateBody<"project"> = {
     data: {
       id: projectId,
       type: "project",

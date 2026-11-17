@@ -3,6 +3,7 @@ import { mgr } from "./authConfig";
 import getUserFromStorage from "./authUser";
 import { apiUrl, graphqlUrl } from "./apiUrls";
 import { setBackendError, FATAL_API_STATUSES } from "@/modules/api/backendStatus";
+import { isRecord } from "@/modules/utils/typeGuards";
 import {
   classifyRequestOutcome,
   recordAuxiliaryRequestFailure,
@@ -161,6 +162,18 @@ axiosRegistry.interceptors.response.use(handleResponseSuccess, handleResponseErr
 axiosAuxiliary.interceptors.response.use((response) => response, handleAuxiliaryResponseError);
 
 /**
+ * Reads the first JSON:API error's `detail` from a response body, or undefined when the body has none.
+ */
+export const jsonApiErrorDetail = (data: unknown): string | undefined => {
+  if (!isRecord(data) || !Array.isArray(data.errors)) {
+    return undefined;
+  }
+  const errors: unknown[] = data.errors;
+  const first = errors[0];
+  return isRecord(first) && typeof first.detail === "string" && first.detail.trim() !== "" ? first.detail : undefined;
+};
+
+/**
  * Helper to extract a user-friendly error message from an axios error.
  * Use this in .catch() blocks to display meaningful errors.
  */
@@ -182,8 +195,8 @@ export function getErrorMessage(error: any): string {
     if (error.response?.status === 404) {
       return "The requested resource could not be found.";
     }
-    const jsonApiDetail = error.response?.data?.errors?.[0]?.detail;
-    if (typeof jsonApiDetail === "string" && jsonApiDetail.trim() !== "") {
+    const jsonApiDetail = jsonApiErrorDetail(error.response?.data);
+    if (jsonApiDetail) {
       return jsonApiDetail;
     }
     return error.response?.statusText || error.message || "An unexpected error occurred.";
