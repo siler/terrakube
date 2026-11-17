@@ -1,4 +1,11 @@
-import type { AtomicOperationsBody, CreateBody, FormValues, RelationshipBody, UpdateBody } from "../writeBodies";
+import type {
+  AtomicOperationsBody,
+  ClientIdCreateBody,
+  CreateBody,
+  FormValues,
+  RelationshipBody,
+  UpdateBody,
+} from "../writeBodies";
 
 // These are compile-time checks: `npx tsc -p tsconfig.test.json` fails if an expected error disappears.
 describe("write bodies", () => {
@@ -23,6 +30,9 @@ describe("write bodies", () => {
         },
       },
     };
+    const clientCreate: ClientIdCreateBody<"action"> = {
+      data: { type: "action", id: "terrakube.restart-vm", attributes: { name: "Restart VM" } },
+    };
     const noAttributes: CreateBody<"policy_attachment"> = {
       data: { type: "policy_attachment", relationships: { tag: { data: { type: "tag", id: "t" } } } },
     };
@@ -33,7 +43,7 @@ describe("write bodies", () => {
       data: [{ type: "template", id: "t" }],
     };
 
-    expect([create, noAttributes, update, toOne, cleared, toMany]).toHaveLength(6);
+    expect([create, clientCreate, noAttributes, update, toOne, cleared, toMany]).toHaveLength(7);
   });
 
   it("rejects bodies the schema does not describe", () => {
@@ -69,6 +79,8 @@ describe("write bodies", () => {
     const unsureUpdate: CreateBody<"workspace"> | UpdateBody<"workspace"> = {
       data: { type: "workspace", id: maybeId },
     };
+    // @ts-expect-error a client-generated id is required once given
+    const unsureClientId: ClientIdCreateBody<"action"> = { data: { type: "action", id: maybeId } };
     // @ts-expect-error project is to-one
     const oneAsMany: RelationshipBody<"workspace", "project"> = { data: [{ type: "project", id: "p" }] };
     // @ts-expect-error a to-many relationship is cleared with [], not null
@@ -83,9 +95,10 @@ describe("write bodies", () => {
       unknownRelationship,
       manyAsOne,
       unsureUpdate,
+      unsureClientId,
       oneAsMany,
       nullMany,
-    ]).toHaveLength(10);
+    ]).toHaveLength(11);
   });
 
   it("accepts atomic operations the schema describes", () => {

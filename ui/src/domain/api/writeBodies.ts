@@ -25,6 +25,9 @@ type CreateData<N extends ApiTypeName> = { type: N; attributes?: WriteAttributes
 /** The body of a POST whose resource the server names; `id?: never` keeps a maybe-undefined id from posing as a create. */
 export type CreateBody<N extends ApiTypeName> = { data: CreateData<N> & { id?: never } };
 
+/** The body of a POST naming its resource with a client-generated id, which JSON:API allows. */
+export type ClientIdCreateBody<N extends ApiTypeName> = { data: CreateData<N> & { id: string } };
+
 /** The body of a PATCH to a resource. */
 export type UpdateBody<N extends ApiTypeName> = {
   data: { type: N; id: string; attributes?: WriteAttributes<N>; relationships?: Linkage<N> };

@@ -1,9 +1,12 @@
 import { Form, Input, message, Space, Typography, ColorPicker, Select } from "antd";
 import { Loading } from "@/components/feedback/Loading";
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useRequiredParam } from "@/hooks/useRequiredParam";
 import axiosInstance, { getErrorMessage, isPermissionError } from "../../config/axiosConfig";
-import { Organization, PrApplyRequirement, sparseFields, SparseOf } from "../types";
+import { api, fields } from "../generated/apiPaths";
+import type { Row } from "../api/fieldSelection";
+import type { UpdateBody, WriteAttributes } from "../api/writeBodies";
+import { PrApplyRequirement } from "../generated/apiResources";
 import { IconSelector } from "../Organizations/IconSelector";
 import { organizationNameRules } from "../../config/validation";
 import "./Settings.css";
@@ -21,7 +24,7 @@ import { ManagedInCodeBanner } from "@/components/settings/ManagedInCodeBanner";
 const DEFAULT_ICON = "FaBuilding";
 const DEFAULT_COLOR = "#000000";
 
-const ORGANIZATION_FIELDS = sparseFields<Organization>("organization")(
+const ORGANIZATION_FIELDS = fields.organization(
   "name",
   "description",
   "executionMode",
@@ -32,14 +35,10 @@ const ORGANIZATION_FIELDS = sparseFields<Organization>("organization")(
   "managedInCodeMode",
   "prApplyMinRequirement"
 );
-type SparseOrganization = SparseOf<typeof ORGANIZATION_FIELDS>;
+type OrganizationRow = Row<typeof ORGANIZATION_FIELDS>;
 
-type ProjectOption = {
-  id: string;
-  attributes?: {
-    name?: string;
-  };
-};
+const PROJECT_NAME_FIELDS = fields.project("name");
+type ProjectOption = Row<typeof PROJECT_NAME_FIELDS>;
 
 type GeneralSettingsForm = {
   name: string;
@@ -58,9 +57,9 @@ type Props = {
 };
 
 export const GeneralSettings = ({ managePermission = true }: Props) => {
-  const { orgid } = useParams();
+  const orgid = useRequiredParam("orgid");
   const { removeOrganization, updateOrganization } = useOrganizationSummaries();
-  const [organization, setOrganization] = useState<SparseOrganization>();
+  const [organization, setOrganization] = useState<OrganizationRow>();
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -73,9 +72,8 @@ export const GeneralSettings = ({ managePermission = true }: Props) => {
     setWaiting(true);
     const iconField = icon ? `${icon}:${color}` : undefined;
     const selectedProjectId = values.default_project_id?.trim() || undefined;
-    const previousProjectId = organization?.attributes.default_project_id?.trim() || undefined;
-
-    const attributes: Record<string, unknown> = {
+    const previousProjectId = organization?.default_project_id?.trim() || undefined;
+    const attributes: WriteAttributes<"organization"> = {
       name: values.name,
       description: values.description,
       executionMode: values.executionMode,
@@ -93,7 +91,7 @@ export const GeneralSettings = ({ managePermission = true }: Props) => {
       attributes.default_project_id = null;
     }
 
-    const body = {
+    const body: UpdateBody<"organization"> = {
       data: {
         type: "organization",
         id: orgid,
@@ -111,22 +109,10 @@ export const GeneralSettings = ({ managePermission = true }: Props) => {
         if (response.status == 204) {
           message.success("Organization updated successfully");
           const nextDefaultProjectId = selectedProjectId ?? null;
-          setOrganization((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  attributes: {
-                    ...prev.attributes,
-                    default_project_id: nextDefaultProjectId,
-                  },
-                }
-              : prev
-          );
-          if (orgid) {
-            updateOrganization(orgid, { ...values, default_project_id: nextDefaultProjectId, icon: iconField });
-            cacheOrganizationName(orgid, values.name);
-            clearManagedInCode(orgid);
-          }
+          setOrganization((prev) => (prev ? { ...prev, default_project_id: nextDefaultProjectId } : prev));
+          updateOrganization(orgid, { ...values, default_project_id: nextDefaultProjectId, icon: iconField });
+          cacheOrganizationName(orgid, values.name);
+          clearManagedInCode(orgid);
         } else {
           message.error("Organization update failed");
         }
@@ -139,12 +125,12 @@ export const GeneralSettings = ({ managePermission = true }: Props) => {
   };
 
   const onDelete = () => {
-    const body = {
+    const body: UpdateBody<"organization"> = {
       data: {
         type: "organization",
         id: orgid,
         attributes: {
-          disabled: "true",
+          disabled: true,
         },
       },
     };
@@ -158,9 +144,7 @@ export const GeneralSettings = ({ managePermission = true }: Props) => {
       .then((response) => {
         if (response.status == 204) {
           message.success("Organization deleted successfully, please logout and login to Terrakube");
-          if (orgid) {
-            removeOrganization(orgid);
-          }
+          removeOrganization(orgid);
         } else {
           message.error("Organization deletion failed");
         }
@@ -172,16 +156,15 @@ export const GeneralSettings = ({ managePermission = true }: Props) => {
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([
-      axiosInstance.get(`organization/${orgid}?${ORGANIZATION_FIELDS}`),
-      axiosInstance.get(`organization/${orgid}/project`).catch(() => ({ data: { data: [] } })),
-    ])
-      .then(([response, projectsResponse]) => {
-        const orgData = response.data.data;
-        setOrganization(orgData);
-        const projectList = projectsResponse?.data?.data;
-        setProjects(Array.isArray(projectList) ? projectList : []);
-        const iconField = orgData.attributes.icon;
+    (async () => {
+      try {
+        const [organization, projectList] = await Promise.all([
+          api.organization(orgid).select(ORGANIZATION_FIELDS),
+          Promise.resolve(api.organization(orgid).project().select(PROJECT_NAME_FIELDS)).catch(() => []),
+        ]);
+        setOrganization(organization);
+        setProjects(projectList);
+        const iconField = organization.icon;
         if (iconField) {
           const [iconName, iconColor] = iconField.split(":");
           setIcon(iconName || DEFAULT_ICON);
@@ -191,25 +174,25 @@ export const GeneralSettings = ({ managePermission = true }: Props) => {
           setColor(DEFAULT_COLOR);
         }
         form.setFieldsValue({
-          name: orgData.attributes.name,
-          description: orgData.attributes.description,
-          executionMode: orgData.attributes.executionMode,
-          default_project_id: orgData.attributes.default_project_id || undefined,
-          projectLandingTab: orgData.attributes.projectLandingTab ?? "overview",
-          managedInCodeRepository: orgData.attributes.managedInCodeRepository,
-          managedInCodeMode: orgData.attributes.managedInCodeMode ?? "warn",
-          prApplyMinRequirement: orgData.attributes.prApplyMinRequirement ?? "WRITE",
+          name: organization.name,
+          description: organization.description,
+          executionMode: organization.executionMode,
+          default_project_id: organization.default_project_id || undefined,
+          projectLandingTab: organization.projectLandingTab ?? "overview",
+          managedInCodeRepository: organization.managedInCodeRepository ?? undefined,
+          managedInCodeMode: organization.managedInCodeMode ?? "warn",
+          prApplyMinRequirement: organization.prApplyMinRequirement ?? "WRITE",
         });
-        setLoading(false);
-      })
-      .catch((err) => {
+      } catch (err) {
         if (isPermissionError(err)) {
           setError(getErrorMessage(err));
         } else {
           message.error("Failed to load organization settings");
         }
+      } finally {
         setLoading(false);
-      });
+      }
+    })();
   }, [orgid, form]);
 
   return (
@@ -230,19 +213,19 @@ export const GeneralSettings = ({ managePermission = true }: Props) => {
               name="form-settings"
               onFinish={onFinish}
               initialValues={{
-                name: organization?.attributes.name,
-                description: organization?.attributes.description,
-                executionMode: organization?.attributes.executionMode,
-                default_project_id: organization?.attributes.default_project_id || undefined,
-                projectLandingTab: organization?.attributes.projectLandingTab ?? "overview",
-                managedInCodeRepository: organization?.attributes.managedInCodeRepository,
-                managedInCodeMode: organization?.attributes.managedInCodeMode ?? "warn",
-                prApplyMinRequirement: organization?.attributes.prApplyMinRequirement ?? "WRITE",
+                name: organization?.name,
+                description: organization?.description,
+                executionMode: organization?.executionMode,
+                default_project_id: organization?.default_project_id || undefined,
+                projectLandingTab: organization?.projectLandingTab ?? "overview",
+                managedInCodeRepository: organization?.managedInCodeRepository ?? undefined,
+                managedInCodeMode: organization?.managedInCodeMode ?? "warn",
+                prApplyMinRequirement: organization?.prApplyMinRequirement ?? "WRITE",
               }}
               saveLabel="Update organization"
               saveDisabled={!managePermission}
             >
-              <IdField id="organization-id" value={orgid ?? ""} />
+              <IdField id="organization-id" value={orgid} />
               <Form.Item name="name" label="Name" rules={organizationNameRules}>
                 <Input />
               </Form.Item>
@@ -277,11 +260,11 @@ export const GeneralSettings = ({ managePermission = true }: Props) => {
                   allowClear
                   showSearch
                   optionFilterProp="label"
-                  disabled={projects.length === 0 && !organization?.attributes.default_project_id}
+                  disabled={projects.length === 0 && !organization?.default_project_id}
                   placeholder={projects.length === 0 ? "No projects available" : "Select a default project (optional)"}
                   options={projects.map((project) => ({
                     value: project.id,
-                    label: project.attributes?.name || project.id,
+                    label: project.name || project.id,
                   }))}
                 />
               </Form.Item>
@@ -386,9 +369,9 @@ export const GeneralSettings = ({ managePermission = true }: Props) => {
 
             <DangerZone
               actionName="Delete this organization"
-              description={`Deleting the ${organization?.attributes?.name} organization will permanently delete all workspaces associated with it. Please be certain that you understand this. This action cannot be undone.`}
+              description={`Deleting the ${organization?.name} organization will permanently delete all workspaces associated with it. Please be certain that you understand this. This action cannot be undone.`}
               disabled={!managePermission}
-              confirmValue={organization?.attributes?.name ?? ""}
+              confirmValue={organization?.name ?? ""}
               confirmMessage="The organization will be permanently deleted and all its workspaces will be marked as deleted. This action cannot be undone."
               onConfirm={onDelete}
             />

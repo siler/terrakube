@@ -112,7 +112,7 @@ describe("organization General settings, default project", () => {
 
   it("disables the default project select when the organization has no projects and omits default_project_id from PATCH", async () => {
     get.mockImplementation((url: string) => {
-      if (url.endsWith("/project")) {
+      if (url.startsWith("organization/org-1/project?")) {
         return Promise.resolve(projectsResponse([]));
       }
       return Promise.resolve(organization());
@@ -133,7 +133,7 @@ describe("organization General settings, default project", () => {
 
   it("sends default_project_id when a project is selected", async () => {
     get.mockImplementation((url: string) => {
-      if (url.endsWith("/project")) {
+      if (url.startsWith("organization/org-1/project?")) {
         return Promise.resolve(projectsResponse([{ id: "proj-1", name: "Platform" }]));
       }
       return Promise.resolve(organization());
@@ -154,7 +154,7 @@ describe("organization General settings, default project", () => {
 
   it("sends default_project_id: null when clearing a previously set default project", async () => {
     get.mockImplementation((url: string) => {
-      if (url.endsWith("/project")) {
+      if (url.startsWith("organization/org-1/project?")) {
         return Promise.resolve(projectsResponse([{ id: "proj-1", name: "Platform" }]));
       }
       return Promise.resolve(organization({ default_project_id: "proj-1" }));

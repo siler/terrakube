@@ -1,5 +1,6 @@
 import { apiUrl } from "@/config/apiUrls";
-import { VcsConnectionType, VcsType, VcsTypeExtended } from "../types";
+import { VcsConnectionType, VcsType } from "../generated/apiResources";
+import { VcsTypeExtended } from "../types";
 
 // Provider facts shared by the VCS list, add and edit pages.
 
@@ -70,7 +71,7 @@ const DEFAULT_ENDPOINTS: Partial<Record<VcsType, string>> = {
 
 export const getVcsTypeExtended = (
   vcsType: VcsType,
-  connectionType: VcsConnectionType,
+  connectionType: VcsConnectionType | null,
   endpoint: string | null | undefined
 ): VcsTypeExtended => {
   const ep = endpoint ?? "";
@@ -98,7 +99,7 @@ export const getVcsTypeExtended = (
 export const usesFixedUrls = (vcs: VcsTypeExtended): boolean =>
   ["GITHUB", "GITHUB_APP", "GITLAB", "BITBUCKET", "AZURE_DEVOPS"].includes(vcs);
 
-export const getClientIdName = (vcs: VcsTypeExtended, connectionType: VcsConnectionType): string => {
+export const getClientIdName = (vcs: VcsTypeExtended, connectionType: VcsConnectionType | null): string => {
   switch (vcs) {
     case "GITLAB":
     case "GITLAB_ENTERPRISE":
@@ -115,7 +116,7 @@ export const getClientIdName = (vcs: VcsTypeExtended, connectionType: VcsConnect
   }
 };
 
-export const getSecretIdName = (vcs: VcsTypeExtended, connectionType: VcsConnectionType): string => {
+export const getSecretIdName = (vcs: VcsTypeExtended, connectionType: VcsConnectionType | null): string => {
   switch (vcs) {
     case "GITLAB":
     case "GITLAB_ENTERPRISE":
@@ -174,5 +175,5 @@ export const getConnectUrl = (vcsType: VcsType, clientId: string, callbackUrl: s
 };
 
 // GitHub Apps and Azure managed identities never go through the OAuth flow.
-export const usesOAuthFlow = (vcsType: VcsType, connectionType: VcsConnectionType) =>
+export const usesOAuthFlow = (vcsType: VcsType, connectionType: VcsConnectionType | null) =>
   connectionType === VcsConnectionType.OAUTH && vcsType !== VcsType.AZURE_SP_MI;
