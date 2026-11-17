@@ -196,6 +196,11 @@ const job = (fields: Pick<WorkspaceJob, "via"> & Partial<WorkspaceJob>): Workspa
   approvalTeam: null,
   comments: null,
   prCommentError: null,
+  prNumber: null,
+  planAdd: null,
+  planChange: null,
+  planDestroy: null,
+  driftResult: null,
   ...fields,
 });
 

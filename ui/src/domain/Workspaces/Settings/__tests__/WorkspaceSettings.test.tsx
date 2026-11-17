@@ -52,6 +52,7 @@ const renderSection = (activeSection: string) =>
           path="/organizations/:orgid/workspaces/:id"
           element={
             <WorkspaceSettings
+              organizationId="org-1"
               workspace={{ id: "ws-1", attributes: { name: "ws" } } as never}
               orgTemplates={[]}
               manageWorkspace

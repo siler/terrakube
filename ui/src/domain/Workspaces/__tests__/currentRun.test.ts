@@ -19,6 +19,11 @@ const job = (id: number, status: JobStatus): WorkspaceJobRow => ({
   approvedAt: null,
   comments: null,
   prCommentError: null,
+  prNumber: null,
+  planAdd: null,
+  planChange: null,
+  planDestroy: null,
+  driftResult: null,
 });
 
 describe("selectCurrentRun", () => {

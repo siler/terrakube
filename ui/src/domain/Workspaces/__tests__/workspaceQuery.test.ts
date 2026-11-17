@@ -12,6 +12,15 @@ const paramsOf = (tab: string, runOpen = false) =>
 
 const WORKSPACE_FIELD_NAMES = [
   "allowRemoteApply",
+  "costCurrency",
+  "costUpdatedAt",
+  "currentMonthlyCost",
+  "driftFirstSeen",
+  "driftJobId",
+  "driftLastChecked",
+  "driftStatus",
+  "policyHardViolations",
+  "policySoftViolations",
   "branch",
   "createdBy",
   "createdDate",
@@ -224,6 +233,15 @@ describe("toActionWorkspace", () => {
       terraformVersion: "1.9.0",
       updatedBy: null,
       updatedDate: null,
+      costCurrency: null,
+      costUpdatedAt: null,
+      currentMonthlyCost: null,
+      driftFirstSeen: null,
+      driftJobId: null,
+      driftLastChecked: null,
+      driftStatus: null,
+      policyHardViolations: null,
+      policySoftViolations: null,
     } satisfies Partial<WorkspacePageRow>;
     const workspace: WorkspacePageRow = {
       id: "ws-1",

@@ -4,6 +4,7 @@ import { WorkspaceDetails } from "../Details";
 import { usePolling } from "../../../hooks";
 import { LOAD_DEADLINE_MS } from "../../../hooks/useCoalescedReload";
 import { linkIncluded } from "@/testUtils/fixtureLinkage";
+import { isRecord } from "@/modules/utils/typeGuards";
 
 window._env_ = {
   REACT_APP_AUTHORITY: "http://localhost/authority",
@@ -171,9 +172,9 @@ describe("WorkspaceDetails", () => {
               },
               relationships: {
                 organization: { data: { id: "org-1" } },
+                job: { data: runs.map((run) => ({ type: "job", id: run.id })) },
                 ...(project ? { project: { data: { id: project.id, type: "project" } } } : {}),
               },
-                job: { data: runs.map((run) => ({ type: "job", id: run.id })) },
             },
             included: [
               { id: "org-1", type: "organization", attributes: { name: "test-org" } },
@@ -928,6 +929,12 @@ describe("WorkspaceDetails", () => {
   describe("the way back, from where the workspace was opened", () => {
     const payments = { id: "p-1", name: "payments" };
     const link = (name: string) => screen.getAllByRole("link", { name }).find((element) => element.closest("nav"));
+    const storedOriginPath = (): string | undefined => {
+      const parsed: unknown = JSON.parse(sessionStorage.getItem("terrakube.workspaceOrigin") ?? "null");
+      return isRecord(parsed) && isRecord(parsed.origin) && typeof parsed.origin.path === "string"
+        ? parsed.origin.path
+        : undefined;
+    };
 
     it("names the project and links to it when the workspace was opened from it", async () => {
       sessionStorage.setItem(
@@ -957,7 +964,7 @@ describe("WorkspaceDetails", () => {
 
       await screen.findByText("Latest run");
       await waitFor(() =>
-        expect(JSON.parse(sessionStorage.getItem("terrakube.workspaceOrigin") as string)).toEqual({
+        expect(JSON.parse(sessionStorage.getItem("terrakube.workspaceOrigin") ?? "null")).toEqual({
           workspaceId: "ws-1",
           origin: { kind: "project", path: "/organizations/org-1/projects/p-1" },
         })
@@ -987,11 +994,7 @@ describe("WorkspaceDetails", () => {
 
       await screen.findByText("Latest run");
       expect(link("ledger")).toHaveAttribute("href", "/organizations/org-1/projects/p-new");
-      await waitFor(() =>
-        expect(JSON.parse(sessionStorage.getItem("terrakube.workspaceOrigin") as string).origin.path).toBe(
-          "/organizations/org-1/projects/p-new"
-        )
-      );
+      await waitFor(() => expect(storedOriginPath()).toBe("/organizations/org-1/projects/p-new"));
     });
   });
 });

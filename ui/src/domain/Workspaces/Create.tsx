@@ -29,7 +29,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { ORGANIZATION_ARCHIVE, ORGANIZATION_NAME } from "../../config/actionTypes";
 import axiosInstance, { getErrorMessage, jsonApiErrorDetail } from "../../config/axiosConfig";
 import organizationService from "@/modules/organizations/organizationService";
-import { VcsConnectionType, type ExecutionMode } from "../generated/apiResources";
+import { ExecutionMode, VcsConnectionType } from "../generated/apiResources";
+import { isOneOf } from "@/modules/utils/typeGuards";
 import { api, fields } from "../generated/apiPaths";
 import type { AtomicOperationsBody, FormValues, Linkage } from "../api/writeBodies";
 import type { Row } from "../api/fieldSelection";
@@ -48,6 +49,8 @@ import { PermissionErrorMessage } from "@/components/feedback/PermissionErrorMes
 import VcsLogo from "@/components/display/VcsLogo";
 import LoadingFallback from "@/components/feedback/LoadingFallback";
 import "./CreateImport.css";
+
+const EXECUTION_MODES = Object.values(ExecutionMode);
 
 const validateMessages = {
   required: "${label} is required!",
@@ -93,7 +96,7 @@ type CreateWorkspaceForm = Pick<
 export const CreateWorkspace = () => {
   const [organizationName, setOrganizationName] = useState<string | null>();
   const [executionMode, setExecutionMode] = useState<ExecutionMode | null>();
-  const [projectDefaultMode, setProjectDefaultMode] = useState<string>();
+  const [projectDefaultMode, setProjectDefaultMode] = useState<ExecutionMode>();
   const [projectDefaultVersion, setProjectDefaultVersion] = useState<string>();
   const [terraformVersions, setTerraformVersions] = useState<string[]>([]);
   const [vcs, setVCS] = useState<VcsRow[]>([]);
@@ -390,7 +393,8 @@ export const CreateWorkspace = () => {
     let cancelled = false;
     projectService.getProject(organizationId, selectedProject).then((response) => {
       if (cancelled || response.isError) return;
-      setProjectDefaultMode(response.data?.defaultExecutionMode ?? undefined);
+      const mode = response.data?.defaultExecutionMode;
+      setProjectDefaultMode(isOneOf(EXECUTION_MODES, mode) ? mode : undefined);
       const version = response.data?.defaultTerraformVersion;
       if (version && terraformVersions.includes(version)) {
         form.setFieldsValue({ terraformVersion: version });

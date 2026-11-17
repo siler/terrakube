@@ -144,7 +144,7 @@ export enum JobVia {
   RunTrigger = "RunTrigger",
 }
 
-export const formatJobVia = (via?: JobVia | string): string => {
+export const formatJobVia = (via?: JobVia | string | null): string => {
   if (!via) {
     return "UI";
   }

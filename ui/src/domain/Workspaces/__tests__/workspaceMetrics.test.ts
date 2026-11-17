@@ -19,6 +19,11 @@ const job = (id: string, status: JobStatus, createdDate?: string, updatedDate?: 
   approvedAt: null,
   comments: null,
   prCommentError: null,
+  prNumber: null,
+  planAdd: null,
+  planChange: null,
+  planDestroy: null,
+  driftResult: null,
 });
 
 describe("computeWorkspaceMetrics", () => {

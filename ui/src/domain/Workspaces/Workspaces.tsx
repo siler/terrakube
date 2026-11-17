@@ -47,11 +47,11 @@ export const atomicHeader = {
   },
 };
 
-export const getIaCIconById = (id: string) => {
+export const getIaCIconById = (id: string | null) => {
   const item = iacTypes.find((iacType) => iacType.id === id);
   return item ? item.icon : null;
 };
-export const getIaCNameById = (id: string) => {
+export const getIaCNameById = (id: string | null) => {
   const item = iacTypes.find((iacType) => iacType.id === id);
   return item ? item.name : null;
 };

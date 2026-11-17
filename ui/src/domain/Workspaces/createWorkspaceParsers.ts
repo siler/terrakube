@@ -19,7 +19,7 @@ const terraformVersionKeys = (index: unknown): string[] =>
  * Lists the stable versions in an IaC version index, newest first: OpenTofu's is an array of releases,
  * Terraform's an object keyed by version. A malformed index yields no versions rather than throwing.
  */
-export const parseVersionIndex = (iacTypeId: string, index: unknown): string[] => {
+export const parseVersionIndex = (iacTypeId: string | null, index: unknown): string[] => {
   const versions =
     iacTypeId === "tofu"
       ? tofuReleaseTags(index)

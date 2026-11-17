@@ -671,13 +671,20 @@ export const WorkspaceDetails = ({
         return (
           <Row>
             <Col span={18} className="workspace-overview-main">
-              <WorkspaceStates
-                orgId={organizationId}
-                workspace={workspace}
-                run={latestJob ? { id: latestJob.id, status: latestJob.status, at: latestJob.updatedDate } : undefined}
-                runLink={runLink}
-                onRunClick={changeJob}
-              />
+              {/* Without the runs it would say the workspace never ran. */}
+              {jobs !== null && (
+                <WorkspaceStates
+                  orgId={organizationId}
+                  workspace={workspace}
+                  run={
+                    latestJob
+                      ? { id: latestJob.id, status: latestJob.status, at: latestJob.updatedDate ?? undefined }
+                      : undefined
+                  }
+                  runLink={runLink}
+                  onRunClick={changeJob}
+                />
+              )}
               {workspace.source === "empty" && workspace.branch === "remote-content" && workspace.history.length < 1 ? (
                 <CLIDriven organizationName={organizationNameLocal} workspaceName={workspaceName} />
               ) : (
