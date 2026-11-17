@@ -1,14 +1,22 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { Workspace } from "@/domain/types";
 import { listDriftChecks } from "../../driftService";
 import WorkspaceStates from "../WorkspaceStates";
 
 jest.mock("../../driftService");
 (listDriftChecks as jest.Mock).mockResolvedValue({ isError: false, data: [] });
 
-const workspace = (attributes: Partial<Workspace["attributes"]> = {}): Workspace =>
-  ({ id: "ws-1", attributes: { name: "ledger-db", ...attributes }, relationships: {} }) as unknown as Workspace;
+type StatesWorkspace = React.ComponentProps<typeof WorkspaceStates>["workspace"];
+
+const workspace = (fields: Partial<StatesWorkspace> = {}): StatesWorkspace => ({
+  id: "ws-1",
+  driftStatus: null,
+  driftFirstSeen: null,
+  driftLastChecked: null,
+  driftJobId: null,
+  policyComplianceStatus: null,
+  ...fields,
+});
 
 const renderStates = (props: Partial<React.ComponentProps<typeof WorkspaceStates>> = {}) =>
   render(

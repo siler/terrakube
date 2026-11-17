@@ -3,14 +3,14 @@ import { ClockCircleOutlined, SafetyOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import PolicyStatusTag from "@/components/display/PolicyStatusTag";
 import { StatusBadge, Tone, badgeForStatusTone } from "@/components/display/OverviewCards/OverviewCards";
-import { Workspace } from "@/domain/types";
+import type { PolicyComplianceStatus } from "@/domain/generated/apiResources";
 import { shortAgo } from "@/modules/projects/projectHealth";
 import { describeStatus } from "@/modules/projects/projectStatus";
-import WorkspaceDrift from "./WorkspaceDrift";
+import WorkspaceDrift, { type WorkspaceDriftFields } from "./WorkspaceDrift";
 
 type Props = {
   orgId: string;
-  workspace: Workspace;
+  workspace: WorkspaceDriftFields & { policyComplianceStatus: PolicyComplianceStatus | null };
   /** The run the overview is about: the current one, or the latest. Absent for a workspace that never ran. */
   run?: { id: string; status: string; at?: string };
   runLink: (id: string) => string;
@@ -44,13 +44,13 @@ export default function WorkspaceStates({ orgId, workspace, run, runLink, onRunC
       </Card>
       <WorkspaceDrift orgId={orgId} workspace={workspace} />
       <Card className="overview-card overview-state" role="region" aria-label="Policy">
-        <StatusBadge tone={policyTone(workspace.attributes?.policyComplianceStatus)}>
+        <StatusBadge tone={policyTone(workspace.policyComplianceStatus ?? undefined)}>
           <SafetyOutlined />
         </StatusBadge>
         <span className="overview-state-text">
           <Typography.Text type="secondary">Policy</Typography.Text>
           <PolicyStatusTag
-            status={workspace.attributes?.policyComplianceStatus}
+            status={workspace.policyComplianceStatus ?? undefined}
             organizationId={orgId}
             workspaceId={workspace.id}
             clickable

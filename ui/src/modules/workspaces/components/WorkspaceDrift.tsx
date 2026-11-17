@@ -3,7 +3,6 @@ import { SwapOutlined } from "@ant-design/icons";
 import { StatusBadge } from "@/components/display/OverviewCards/OverviewCards";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Workspace } from "@/domain/types";
 import { shortAgo } from "@/modules/projects/projectHealth";
 import { formatDateTime } from "@/modules/utils/dates";
 import { DriftCheck, listDriftChecks } from "../driftService";
@@ -12,9 +11,18 @@ import "./WorkspaceDrift.css";
 
 const HISTORY = 6;
 
+/** The drift fields of a workspace, as the workspace page loads them. */
+export type WorkspaceDriftFields = {
+  id: string;
+  driftStatus: string | null;
+  driftFirstSeen: string | null;
+  driftLastChecked: string | null;
+  driftJobId: number | null;
+};
+
 /** What the last drift check found, and the checks before it. Nothing for a workspace that was never checked. */
-export default function WorkspaceDrift({ orgId, workspace }: { orgId: string; workspace: Workspace }) {
-  const { driftStatus, driftFirstSeen, driftLastChecked, driftJobId } = workspace.attributes;
+export default function WorkspaceDrift({ orgId, workspace }: { orgId: string; workspace: WorkspaceDriftFields }) {
+  const { driftStatus, driftFirstSeen, driftLastChecked, driftJobId } = workspace;
   const [checks, setChecks] = useState<DriftCheck[] | null>(null);
   const [showHistory, setShowHistory] = useState(false);
 

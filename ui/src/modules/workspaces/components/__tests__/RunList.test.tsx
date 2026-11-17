@@ -2,49 +2,92 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { axe, toHaveNoViolations } from "jest-axe";
 import { MemoryRouter } from "react-router-dom";
 import RunList from "../RunList";
-import { FlatJob, JobStatus } from "@/domain/types";
+import { JobStatus } from "@/domain/generated/apiResources";
+import { JobVia } from "@/domain/types";
+import type { WorkspaceJobRow } from "@/domain/Workspaces/workspaceDataUtils";
+import type { OrgTemplateRow } from "@/domain/Workspaces/workspaceQuery";
+import type { BulkOutcome } from "@/modules/projects/bulkWorkspaceActions";
 import { ORGANIZATION_ARCHIVE } from "@/config/actionTypes";
 
 expect.extend(toHaveNoViolations);
 
-const mockApproveRuns = jest.fn();
+const mockApproveRuns = jest.fn<Promise<BulkOutcome>, unknown[]>();
 jest.mock("@/modules/projects/bulkWorkspaceActions", () => ({
   approveRuns: (...args: unknown[]) => mockApproveRuns(...args),
 }));
 
-jest.mock("@/config/axiosConfig", () => ({
-  __esModule: true,
-  default: {
-    get: jest.fn().mockResolvedValue({ data: { data: [{ id: "tpl-1", attributes: { name: "Plan and Apply" } }] } }),
-  },
-}));
+const planAndApply: OrgTemplateRow = { id: "tpl-1", name: "Plan and Apply", tcl: null, description: null };
 
-const job = (id: string, status: JobStatus, extra: Partial<FlatJob> = {}): FlatJob => ({
+const job = (id: string, status: JobStatus, extra: Partial<WorkspaceJobRow> = {}): WorkspaceJobRow => ({
   id,
   title: `Run ${id} title`,
   status,
+  via: JobVia.Ui,
+  approvalTeam: "",
   latestChange: "2 hours ago",
   createdBy: "admin@example.com",
   commitId: "937b249da41c50a9e944f7205e95f694842c5394",
   createdDate: "2026-10-04T10:00:00Z",
   updatedDate: "2026-10-04T10:01:05Z",
   templateReference: "tpl-1",
+  approvedBy: null,
+  approvedAt: null,
+  comments: null,
+  prCommentError: null,
+  prNumber: null,
+  planAdd: null,
+  planChange: null,
+  planDestroy: null,
+  driftResult: null,
   ...extra,
 });
 
-const renderList = (jobs: FlatJob[]) =>
+const renderList = (jobs: WorkspaceJobRow[], templates: OrgTemplateRow[] | null = [planAndApply]) =>
   render(
     <MemoryRouter>
-      <RunList jobs={jobs} onRunClick={jest.fn()} runLink={(id) => `/runs/${id}`} />
+      <RunList jobs={jobs} templates={templates} onRunClick={jest.fn()} runLink={(id) => `/runs/${id}`} />
     </MemoryRouter>
   );
 
 describe("RunList", () => {
-  beforeEach(() => sessionStorage.clear());
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  it("restores a stored template filter", () => {
+    sessionStorage.setItem("runsTemplateFilter", JSON.stringify(["tpl-2"]));
+    renderList([job("1", JobStatus.completed), job("2", JobStatus.completed, { templateReference: "tpl-2" })]);
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Run 2 title" })).toBeInTheDocument();
+  });
+
+  it.each([["{not json"], ['{"tpl-1":true}'], ['"tpl-1"'], ["[1,2]"]])(
+    "ignores a stored template filter that is not a list of ids: %s",
+    (stored) => {
+      sessionStorage.setItem("runsTemplateFilter", stored);
+      renderList([job("1", JobStatus.completed), job("2", JobStatus.completed, { templateReference: "tpl-2" })]);
+
+      expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    }
+  );
+
+  it("names templates from the list it is given", () => {
+    const templates: OrgTemplateRow[] = [{ id: "tpl-1", name: "Given template", tcl: null, description: null }];
+    renderList([job("1", JobStatus.completed)], templates);
+
+    expect(screen.getByText("Given template")).toBeInTheDocument();
+  });
+
+  it("lists runs without template names while the parent is still loading templates", () => {
+    renderList([job("1", JobStatus.completed)], null);
+
+    expect(screen.getByRole("link", { name: "Run 1 title" })).toBeInTheDocument();
+    expect(screen.queryByText("Plan and Apply")).not.toBeInTheDocument();
+  });
 
   it("shows the count, only statuses that have runs, and a byline with commit and duration", async () => {
-    sessionStorage.setItem(ORGANIZATION_ARCHIVE, "org-1");
-    renderList([job("1", JobStatus.Completed), job("2", JobStatus.Failed), job("3", JobStatus.Completed)]);
+    renderList([job("1", JobStatus.completed), job("2", JobStatus.failed), job("3", JobStatus.completed)]);
 
     expect(screen.getByRole("heading", { name: "Runs (3)" })).toBeInTheDocument();
     const chips = within(screen.getByRole("group", { name: "Filter by status" }));
@@ -63,9 +106,9 @@ describe("RunList", () => {
 
   it("shows what the plan changes, and nothing for a run without a summary", () => {
     renderList([
-      job("1", JobStatus.Completed),
-      job("2", JobStatus.WaitingApproval, { planAdd: 3, planChange: 1, planDestroy: 0 }),
-      job("3", JobStatus.Completed, { planAdd: 0, planChange: 0, planDestroy: 0 }),
+      job("1", JobStatus.completed),
+      job("2", JobStatus.waitingApproval, { planAdd: 3, planChange: 1, planDestroy: 0 }),
+      job("3", JobStatus.completed, { planAdd: 0, planChange: 0, planDestroy: 0 }),
     ]);
 
     const rows = screen.getAllByRole("listitem");
@@ -80,11 +123,12 @@ describe("RunList", () => {
     sessionStorage.setItem(ORGANIZATION_ARCHIVE, "org-1");
     mockApproveRuns.mockResolvedValue({ succeeded: ["2"], failed: [] });
     const onApproved = jest.fn();
-    const jobs = [job("1", JobStatus.Completed), job("2", JobStatus.WaitingApproval)];
+    const jobs = [job("1", JobStatus.completed), job("2", JobStatus.waitingApproval)];
     const { unmount } = render(
       <MemoryRouter>
         <RunList
           jobs={jobs}
+          templates={[planAndApply]}
           onRunClick={jest.fn()}
           runLink={(id) => `/runs/${id}`}
           canApprove
@@ -110,9 +154,10 @@ describe("RunList", () => {
       <MemoryRouter>
         <RunList
           jobs={[
-            job("1", JobStatus.Completed),
-            job("2", JobStatus.WaitingApproval, { planAdd: 3, planChange: 1, planDestroy: 0 }),
+            job("1", JobStatus.completed),
+            job("2", JobStatus.waitingApproval, { planAdd: 3, planChange: 1, planDestroy: 0 }),
           ]}
+          templates={[planAndApply]}
           onRunClick={jest.fn()}
           runLink={(id) => `/runs/${id}`}
           canApprove
@@ -124,19 +169,19 @@ describe("RunList", () => {
   });
 
   it("marks a run that was a drift check with what it found", () => {
-    renderList([job("1", JobStatus.Completed, { driftResult: "drift", planAdd: 0, planChange: 2, planDestroy: 0 })]);
+    renderList([job("1", JobStatus.completed, { driftResult: "drift", planAdd: 0, planChange: 2, planDestroy: 0 })]);
 
     expect(screen.getByText("Drift check: drift")).toBeInTheDocument();
   });
 
   it("names the pull request that started a run", () => {
-    renderList([job("1", JobStatus.Completed, { via: "Github" as never, prNumber: 1873 })]);
+    renderList([job("1", JobStatus.completed, { via: JobVia.Github, prNumber: 1873 })]);
 
     expect(screen.getByText(/PR #1873/)).toBeInTheDocument();
   });
 
   it("filters by status and search, and clears back to every run", () => {
-    renderList([job("1", JobStatus.Completed), job("2", JobStatus.Failed)]);
+    renderList([job("1", JobStatus.completed), job("2", JobStatus.failed)]);
 
     fireEvent.click(screen.getByRole("button", { name: "Failed 1" }));
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
@@ -161,7 +206,8 @@ describe("RunList", () => {
       render(
         <MemoryRouter>
           <RunList
-            jobs={[job("1", JobStatus.Completed), job("2", JobStatus.Completed), job("3", JobStatus.Completed)]}
+            jobs={[job("1", JobStatus.completed), job("2", JobStatus.completed), job("3", JobStatus.completed)]}
+            templates={[planAndApply]}
             onRunClick={jest.fn()}
             runLink={(id) => `/runs/${id}`}
             policyByRun={policyByRun}
@@ -178,7 +224,7 @@ describe("RunList", () => {
     });
 
     it("has no policy column at all when no result was read", async () => {
-      renderList([job("1", JobStatus.Completed)]);
+      renderList([job("1", JobStatus.completed)]);
 
       await screen.findByText("Run 1 title");
       expect(screen.queryByText(/^Policy /)).not.toBeInTheDocument();
