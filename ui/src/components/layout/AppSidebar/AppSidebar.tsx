@@ -239,7 +239,11 @@ export default function AppSidebar({
   }, [orgIdFromUrl, projectIdFromUrl]);
 
   const handleOrgMenuClick = (key: string) => {
-    ensureOrganizationName(orgIdFromUrl!, organizationName, setOrganizationName, () => {
+    if (!orgIdFromUrl) {
+      setDefaultSelected([key]);
+      return;
+    }
+    ensureOrganizationName(orgIdFromUrl, organizationName, setOrganizationName, () => {
       setDefaultSelected([key]);
     });
   };
