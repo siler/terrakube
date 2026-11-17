@@ -34,12 +34,12 @@ export async function listDriftChecks(
       filter: `workspace.id==${quoteRsql(workspaceId)};driftResult=isnull=false;${createdWithin(DRIFT_WINDOW_DAYS)}`,
     },
   };
-  const result = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const result = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
   if (result.isError) {
-    return { isError: true, responseCode: result.responseCode, error: result.error, data: undefined as never };
+    return { isError: true, responseCode: result.responseCode, error: result.error };
   }
   const edges = result.data?.organization?.edges?.[0]?.node?.job?.edges ?? [];
   return {

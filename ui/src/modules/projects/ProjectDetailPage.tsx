@@ -4,8 +4,9 @@ import { useManagedInCode } from "@/modules/organizations/managedInCode";
 import { Alert, Button, Flex, Form, Input, Select, Space, Spin, Typography, message } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import axios from "axios";
 import PageWrapper from "@/components/layout/PageWrapper/PageWrapper";
-import projectService, { OrganizationTemplate } from "./projectService";
+import projectService, { OrganizationTemplate, type Project } from "./projectService";
 import { useProjectPermissions } from "@/modules/permissions/useProjectPermissions";
 import ProjectWorkspaces from "./ProjectWorkspaces";
 import ProjectAccessTab from "./ProjectAccessTab";
@@ -21,11 +22,12 @@ import ProjectVariablesTab from "./ProjectVariablesTab";
 import { PROJECT_TAB_LABELS, ProjectTab, resolveLandingTab } from "./projectLandingTab";
 import { SECTION_LABELS, projectPath, sectionForTab, sectionFromParam } from "./projectNav";
 import useApiRequest from "@/modules/api/useApiRequest";
-import { ProjectModel, ProjectSummaryModel } from "@/domain/types";
+import { ProjectSummaryModel } from "@/domain/types";
 import { ORGANIZATION_NAME } from "../../config/actionTypes";
 import { useOrgPermissions } from "@/modules/permissions/useOrgPermissions";
 import { PermissionErrorMessage } from "@/components/feedback/PermissionErrorMessage";
 import { SettingsPageHeader } from "@/components/settings/SettingsPageHeader";
+import { useRequiredParam } from "@/hooks/useRequiredParam";
 import "./Projects.css";
 
 // The banner explains what the person may do here, so it belongs where they act on access: not on every list.
@@ -49,7 +51,7 @@ type ProjectForm = {
 type GeneralProps = {
   orgid: string;
   projectId: string;
-  project: ProjectModel | null;
+  project: Project | null;
   assignedWorkspacesCount: number;
   manageWorkspace: boolean;
   canUpdateProject: boolean;
@@ -116,11 +118,11 @@ function ProjectGeneralSettings({
       });
       message.success("Project updated successfully");
       onSaved();
-    } catch (err: any) {
-      if (err?.response?.status === 403) {
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.status === 403) {
         message.error(<PermissionErrorMessage action="update projects" permission="Manage Workspaces" />);
       } else {
-        message.error(err?.message ?? "Project update failed");
+        message.error(err instanceof Error ? err.message : "Project update failed");
       }
     } finally {
       setWaiting(false);
@@ -271,10 +273,12 @@ function ProjectGeneralSettings({
 }
 
 export default function ProjectDetailPage({ organizationName, setOrganizationName }: Props) {
-  const { orgid, id, section: sectionParam } = useParams();
+  const orgid = useRequiredParam("orgid");
+  const id = useRequiredParam("id");
+  const { section: sectionParam } = useParams();
   const navigate = useNavigate();
   const section = sectionFromParam(sectionParam);
-  const [project, setProject] = useState<ProjectModel | null>(null);
+  const [project, setProject] = useState<Project | null>(null);
   const landedOn = useRef<string | undefined>(undefined);
   const [summary, setSummary] = useState<ProjectSummaryModel | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
@@ -284,7 +288,7 @@ export default function ProjectDetailPage({ organizationName, setOrganizationNam
   const canManageProject = permissions.manageWorkspace || projectPermissions.manageProject;
 
   const { loading, execute, error } = useApiRequest({
-    action: () => projectService.getProject(orgid!, id!),
+    action: () => projectService.getProject(orgid, id),
     onReturn: (data) => {
       setProject(data);
       // A bare project address opens on the right tab once, so reloading after a save does not move the user.
@@ -292,7 +296,7 @@ export default function ProjectDetailPage({ organizationName, setOrganizationNam
         landedOn.current = data.id;
         if (!sectionParam) {
           const target = sectionForTab(resolveLandingTab(data.landingTab, data.organizationLandingTab));
-          if (target !== "overview") navigate(projectPath(orgid!, data.id, target), { replace: true });
+          if (target !== "overview") navigate(projectPath(orgid, data.id, target), { replace: true });
         }
       }
       const stored = sessionStorage.getItem(ORGANIZATION_NAME);
@@ -323,7 +327,7 @@ export default function ProjectDetailPage({ organizationName, setOrganizationNam
     if (section === "overview" || section === "settings") loadSummary();
   }, [section, loadSummary]);
 
-  const openTab = (tab: ProjectTab) => navigate(projectPath(orgid!, id!, sectionForTab(tab)));
+  const openTab = (tab: ProjectTab) => navigate(projectPath(orgid, id, sectionForTab(tab)));
 
   const renderContent = () => {
     switch (section) {
@@ -331,29 +335,29 @@ export default function ProjectDetailPage({ organizationName, setOrganizationNam
         return (
           <ProjectWorkspaces
             key={`${orgid}:${id}`}
-            orgid={orgid!}
-            projectId={id!}
+            orgid={orgid}
+            projectId={id}
             projectName={project?.name}
             canManage={canManageProject}
             canRemove={permissions.manageWorkspace}
           />
         );
       case "policies":
-        return <ProjectPoliciesTab orgid={orgid!} projectId={id!} />;
+        return <ProjectPoliciesTab orgid={orgid} projectId={id} />;
       case "teams":
-        return <ProjectAccessTab orgid={orgid!} projectId={id!} canManage={canManageProject} />;
+        return <ProjectAccessTab orgid={orgid} projectId={id} canManage={canManageProject} />;
       case "variables":
         return (
           <>
-            <ProjectVariablesTab orgid={orgid!} projectId={id!} canManage={permissions.manageCollection} />
-            <ProjectEffectiveVariables orgid={orgid!} projectId={id!} />
+            <ProjectVariablesTab orgid={orgid} projectId={id} canManage={permissions.manageCollection} />
+            <ProjectEffectiveVariables orgid={orgid} projectId={id} />
           </>
         );
       case "settings":
         return (
           <ProjectGeneralSettings
-            orgid={orgid!}
-            projectId={id!}
+            orgid={orgid}
+            projectId={id}
             project={project}
             assignedWorkspacesCount={summary?.workspaceCount ?? 0}
             manageWorkspace={permissions.manageWorkspace}
@@ -367,7 +371,7 @@ export default function ProjectDetailPage({ organizationName, setOrganizationNam
       default:
         return (
           <ProjectOverview
-            orgid={orgid!}
+            orgid={orgid}
             summary={summary}
             loading={summaryLoading}
             failed={summaryFailed}
@@ -399,10 +403,10 @@ export default function ProjectDetailPage({ organizationName, setOrganizationNam
       breadcrumbs={[
         { label: organizationName, path: "/" },
         { label: "Projects", path: `/organizations/${orgid}/projects` },
-        { label: project?.name ?? "Project", path: projectPath(orgid!, id!) },
+        { label: project?.name ?? "Project", path: projectPath(orgid, id) },
         ...(section === "overview"
           ? []
-          : [{ label: SECTION_LABELS[section], path: projectPath(orgid!, id!, section) }]),
+          : [{ label: SECTION_LABELS[section], path: projectPath(orgid, id, section) }]),
       ]}
       actions={
         <Space>
@@ -416,7 +420,7 @@ export default function ProjectDetailPage({ organizationName, setOrganizationNam
             disabled={!canManageProject}
             reason="Editing a project needs the Admin role on it, or Manage Workspaces in the organization."
           >
-            <Button disabled={!canManageProject} onClick={() => navigate(projectPath(orgid!, id!, "settings"))}>
+            <Button disabled={!canManageProject} onClick={() => navigate(projectPath(orgid, id, "settings"))}>
               Edit
             </Button>
           </DisabledReason>

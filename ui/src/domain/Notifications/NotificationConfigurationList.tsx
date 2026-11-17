@@ -87,7 +87,10 @@ export const NotificationConfigurationList = ({
         }
       }`,
     };
-    apiPost<unknown, any>("/graphql/api/v1", body, { dataWrapped: true, contentType: "application/json" })
+    apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
+      dataWrapped: true,
+      contentType: "application/json",
+    })
       .then((response: any) => {
         if (!response?.data) {
           // A GraphQL error still resolves this promise (HTTP 200 with an

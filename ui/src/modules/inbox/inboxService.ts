@@ -77,11 +77,10 @@ const kindFilters = (scope: InboxScope, search?: string) =>
 
 /** Runs a query against one organization and returns its node. */
 async function queryOrganization(query: string, variables: Record<string, string>): Promise<any> {
-  const result = await apiPost<unknown, any>(
-    "/graphql/api/v1",
-    { query, variables },
-    { dataWrapped: true, contentType: "application/json" }
-  );
+  const result = await apiPost<unknown, any>("/graphql/api/v1", { query, variables }, (data) => data, {
+    dataWrapped: true,
+    contentType: "application/json",
+  });
   if (result.isError) throw new Error(result.error?.message ?? "The request failed");
   return result.data?.organization?.edges?.[0]?.node ?? {};
 }

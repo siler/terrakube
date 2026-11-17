@@ -1,3 +1,4 @@
+import { VcsType as GeneratedVcsType } from "./generated/apiResources";
 // Shared
 
 import { AuditFieldBase } from "@/modules/types";
@@ -918,3 +919,8 @@ export type InfracostContext = {
   summary?: InfracostSummaryCounts;
   projects?: InfracostProject[];
 };
+
+// VCS
+
+export const VcsTypeOrUnknown = { ...GeneratedVcsType, UNKNOWN: "UNKNOWN" } as const;
+export type VcsTypeOrUnknown = (typeof VcsTypeOrUnknown)[keyof typeof VcsTypeOrUnknown];

@@ -1,5 +1,6 @@
 import { apiPost } from "@/modules/api/apiWrapper";
 import projectService from "../projectService";
+import { successData } from "@/testUtils/apiResponse";
 
 jest.mock("@/modules/api/apiWrapper", () => ({ apiPost: jest.fn() }));
 
@@ -73,21 +74,29 @@ describe("getWorkspaceVariableData", () => {
   it("merges plain and hidden rows, with the sensitive ones carrying no value", async () => {
     const response = await projectService.getWorkspaceVariableData("org", "ws-1");
 
-    expect(response.data?.variables.map((item) => item.key).sort()).toEqual(["AWS_REGION", "TOKEN"]);
-    expect(response.data?.variables.find((item) => item.key === "TOKEN")).toMatchObject({
+    expect(
+      successData(response)
+        .variables.map((item) => item.key)
+        .sort()
+    ).toEqual(["AWS_REGION", "TOKEN"]);
+    expect(successData(response).variables.find((item) => item.key === "TOKEN")).toMatchObject({
       sensitive: true,
       value: null,
     });
-    expect(response.data?.globals).toHaveLength(1);
+    expect(successData(response).globals).toHaveLength(1);
   });
 
   it("keeps only the collections that apply to this workspace, at the narrowest scope that matches", async () => {
     const response = await projectService.getWorkspaceVariableData("org", "ws-1");
 
-    expect(response.data?.projectId).toBe("p1");
-    expect(response.data?.collections).toHaveLength(1);
-    expect(response.data?.collections[0]).toMatchObject({ id: "c1", scope: "PROJECT", priority: 10 });
-    expect(response.data?.collections[0].items.map((item) => item.key).sort()).toEqual(["DB_PASSWORD", "LOG_LEVEL"]);
+    expect(successData(response).projectId).toBe("p1");
+    expect(successData(response).collections).toHaveLength(1);
+    expect(successData(response).collections[0]).toMatchObject({ id: "c1", scope: "PROJECT", priority: 10 });
+    expect(
+      successData(response)
+        .collections[0].items.map((item) => item.key)
+        .sort()
+    ).toEqual(["DB_PASSWORD", "LOG_LEVEL"]);
   });
 
   it("reports a failed request instead of an empty workspace", async () => {

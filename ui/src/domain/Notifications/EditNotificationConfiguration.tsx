@@ -121,7 +121,10 @@ export const EditNotificationConfiguration = ({
           }
         }`,
       };
-      apiPost<unknown, any>("/graphql/api/v1", body, { dataWrapped: true, contentType: "application/json" })
+      apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
+        dataWrapped: true,
+        contentType: "application/json",
+      })
         .then((response: any) => {
           const node = response?.data?.notification_configuration?.edges?.[0]?.node;
           if (!node) return;

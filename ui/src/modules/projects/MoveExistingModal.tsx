@@ -1,7 +1,7 @@
 import { Alert, Modal, Select, message } from "antd";
 import { useEffect, useRef, useState } from "react";
 import workspaceService from "@/modules/workspaces/workspaceService";
-import { WorkspaceListItem } from "@/modules/workspaces/types";
+import type { WorkspaceListItem } from "@/modules/workspaces/workspaceService";
 import { moveWorkspaces } from "./bulkWorkspaceActions";
 import MoveImpact from "./MoveImpact";
 import { notifyProjectChanged } from "./projectEvents";

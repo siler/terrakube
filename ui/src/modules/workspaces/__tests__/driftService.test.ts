@@ -1,5 +1,6 @@
 import { apiPost } from "@/modules/api/apiWrapper";
 import { listDriftChecks } from "../driftService";
+import { successData } from "@/testUtils/apiResponse";
 
 jest.mock("@/modules/api/apiWrapper", () => ({ apiPost: jest.fn() }));
 const post = apiPost as jest.Mock;
@@ -54,7 +55,7 @@ describe("listDriftChecks", () => {
 
     const response = await listDriftChecks("org-1", "ws-1");
 
-    expect(response.data).toEqual([
+    expect(successData(response)).toEqual([
       { id: "9", createdDate: "2026-11-14T02:00:00Z", result: "drift", add: 0, change: 2, destroy: 0 },
       { id: "8", createdDate: undefined, result: "clean", add: null, change: null, destroy: null },
     ]);

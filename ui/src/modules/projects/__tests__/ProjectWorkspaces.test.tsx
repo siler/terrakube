@@ -1,20 +1,24 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { message } from "antd";
 import ProjectWorkspaces from "../ProjectWorkspaces";
+import type WorkspaceFilter from "@/modules/workspaces/components/WorkspaceFilter";
 import workspaceService from "@/modules/workspaces/workspaceService";
 import { usePolling } from "@/hooks";
-import { JobStatus } from "@/domain/types";
-import { WorkspaceListItem } from "@/modules/workspaces/types";
+import type { WorkspaceListItem, WorkspacePageResult } from "@/modules/workspaces/workspaceService";
+import type { ApiFailure, ApiResponse, ApiSuccess } from "@/modules/api/types";
+import { workspaceListItem } from "@/testUtils/workspaceListItem";
 import { formatDateTimeWithZone } from "@/modules/utils/dates";
 
 jest.mock("@/hooks", () => ({ usePolling: jest.fn() }));
 jest.mock("@/modules/workspaces/workspaceService", () => ({ listWorkspacePage: jest.fn(), listWorkspaces: jest.fn() }));
-let mockFilterProps: any;
+type FilterProps = ComponentProps<typeof WorkspaceFilter>;
+let mockFilterProps: FilterProps | undefined;
 jest.mock("@/modules/workspaces/components/WorkspaceFilter", () => ({
   __esModule: true,
-  default: (props: unknown) => {
+  default: (props: FilterProps) => {
     mockFilterProps = props;
     return null;
   },
@@ -23,42 +27,61 @@ jest.mock("../projectService", () => ({
   __esModule: true,
   default: { listProjectDefaultTags: jest.fn().mockResolvedValue([{ id: "d1", tagId: "t-env", value: "prod" }]) },
 }));
-jest.mock("antd", () => ({ ...jest.requireActual("antd"), message: { error: jest.fn() } }));
+jest.mock("antd", () => ({ ...jest.requireActual<typeof import("antd")>("antd"), message: { error: jest.fn() } }));
 
 const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
 
-const workspace = (overrides: Partial<WorkspaceListItem> = {}): WorkspaceListItem => ({
-  id: "ws-1",
-  name: "network-production",
-  iacType: "terraform",
-  source: "https://github.com/acme/network",
-  normalizedSource: "https://github.com/acme/network",
-  lastStatus: JobStatus.Completed,
-  lastRun: twoHoursAgo,
-  projectId: "proj-1",
-  ...overrides,
-});
+const workspace = (overrides: Partial<WorkspaceListItem> = {}): WorkspaceListItem =>
+  workspaceListItem({
+    id: "ws-1",
+    name: "network-production",
+    iacType: "terraform",
+    source: "https://github.com/acme/network",
+    normalizedSource: "https://github.com/acme/network",
+    lastStatus: "completed",
+    lastRun: twoHoursAgo,
+    projectId: "proj-1",
+    ...overrides,
+  });
 
-const page = (workspaces: WorkspaceListItem[], totalRecords = workspaces.length) => ({
+const page = (workspaces: WorkspaceListItem[], totalRecords = workspaces.length): ApiSuccess<WorkspacePageResult> => ({
   isError: false,
   responseCode: 200,
   data: {
     organizationName: "acme",
     workspaces,
-    pageInfo: { hasNextPage: false, totalRecords },
+    pageInfo: { endCursor: undefined, hasNextPage: false, totalRecords },
     statusCounts: {},
     policyCounts: {},
   },
 });
 
-const failure = (status = "Failed to load workspaces", errorMessage = "The API is not reachable") => ({
+const failure = (status = "Failed to load workspaces", errorMessage = "The API is not reachable"): ApiFailure => ({
   isError: true,
   responseCode: 500,
   error: { status, message: errorMessage },
-  data: undefined,
 });
 
-const listWorkspacePage = workspaceService.listWorkspacePage as jest.Mock;
+const listWorkspacePage = jest.mocked(workspaceService.listWorkspacePage);
+
+const filterProp = <K extends keyof FilterProps>(key: K): NonNullable<FilterProps[K]> => {
+  if (mockFilterProps === undefined) {
+    throw new Error("Expected the workspace filter to render");
+  }
+  const value = mockFilterProps[key];
+  if (value === undefined) {
+    throw new Error(`Expected the workspace filter to pass ${String(key)}`);
+  }
+  return value;
+};
+
+const workspaceHeader = (): HTMLElement => {
+  const header = document.querySelector<HTMLElement>(".workspace-list-header");
+  if (header === null) {
+    throw new Error("Expected the workspace table header to render");
+  }
+  return header;
+};
 
 function Where() {
   const location = useLocation();
@@ -74,13 +97,27 @@ function renderTab(projectId = "proj-1", canManage = false, path = "/projects/pr
   );
 }
 
-const lastRequest = () => listWorkspacePage.mock.calls[listWorkspacePage.mock.calls.length - 1]![0];
-const poll = () =>
-  act(async () => (usePolling as jest.Mock).mock.calls[(usePolling as jest.Mock).mock.calls.length - 1]![0]());
+const lastRequest = () => {
+  const call = listWorkspacePage.mock.lastCall;
+  if (call === undefined) {
+    throw new Error("Expected a workspace page request");
+  }
+  return call[0];
+};
+
+const poll = () => {
+  const call = jest.mocked(usePolling).mock.lastCall;
+  if (call === undefined) {
+    throw new Error("Expected the tab to poll");
+  }
+  return act(async () => call[0]());
+};
 
 describe("ProjectWorkspaces", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // Clearing keeps queued once-values, so a test whose request never happened would leak them into the next.
+    listWorkspacePage.mockReset();
     listWorkspacePage.mockResolvedValue(page([workspace()]));
   });
 
@@ -111,7 +148,10 @@ describe("ProjectWorkspaces", () => {
 
     const link = await screen.findByRole("link", { name: "Open workspace network-production" });
     expect(link).toHaveAttribute("href", "/organizations/org-1/workspaces/ws-1");
-    const row = link.closest(".workspace-row") as HTMLElement;
+    const row = link.closest<HTMLElement>(".workspace-row");
+    if (row === null) {
+      throw new Error("Expected the name link to sit in a workspace row");
+    }
     expect(within(row).getByText("2 hours ago")).toBeInTheDocument();
     const repository = within(row).getByRole("link", { name: "acme/network" });
     expect(repository).toHaveAttribute("href", "https://github.com/acme/network");
@@ -122,7 +162,7 @@ describe("ProjectWorkspaces", () => {
     renderTab();
     await screen.findByText("network-production");
 
-    const header = document.querySelector(".workspace-list-header") as HTMLElement;
+    const header = workspaceHeader();
     expect(header.textContent).toBe("NameStatusPolicyLast runVersionEst. Monthly CostSource");
     expect(screen.queryByText("Payments")).not.toBeInTheDocument();
   });
@@ -190,7 +230,7 @@ describe("ProjectWorkspaces", () => {
     await userEvent.click(screen.getByRole("button", { name: "Page 2" }));
     await waitFor(() => expect(lastRequest()).toEqual(expect.objectContaining({ after: 10, sort: "name_asc" })));
 
-    const header = () => within(document.querySelector(".workspace-list-header") as HTMLElement);
+    const header = () => within(workspaceHeader());
     await userEvent.click(header().getByText("Last run"));
     await waitFor(() => expect(lastRequest()).toEqual(expect.objectContaining({ after: 0, sort: "lastRun_desc" })));
 
@@ -202,7 +242,7 @@ describe("ProjectWorkspaces", () => {
     renderTab();
     await screen.findByText("network-production");
 
-    const name = () => within(document.querySelector(".workspace-list-header") as HTMLElement).getByText("Name");
+    const name = () => within(workspaceHeader()).getByText("Name");
     await userEvent.click(name());
     await waitFor(() => expect(lastRequest().sort).toBe("name_desc"));
     await userEvent.click(name());
@@ -277,8 +317,10 @@ describe("ProjectWorkspaces", () => {
   });
 
   it("ignores a slow response that was overtaken by a newer request", async () => {
-    let resolveFirst: (value: unknown) => void = () => {};
-    listWorkspacePage.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)));
+    let resolveFirst: (value: ApiResponse<WorkspacePageResult>) => void = () => {};
+    listWorkspacePage.mockReturnValueOnce(
+      new Promise<ApiResponse<WorkspacePageResult>>((resolve) => (resolveFirst = resolve))
+    );
     renderTab();
 
     listWorkspacePage.mockResolvedValueOnce(page([workspace({ id: "ws-2", name: "newer-result" })]));
@@ -296,11 +338,11 @@ describe("ProjectWorkspaces", () => {
       renderTab();
       await screen.findByText("network-production");
 
-      act(() => mockFilterProps.onStatusChange("failed"));
+      act(() => filterProp("onStatusChange")("failed"));
       await waitFor(() => expect(lastRequest()).toEqual(expect.objectContaining({ status: "failed", after: 0 })));
-      act(() => mockFilterProps.onPolicyStatusChange("NON_COMPLIANT"));
+      act(() => filterProp("onPolicyStatusChange")("NON_COMPLIANT"));
       await waitFor(() => expect(lastRequest()).toEqual(expect.objectContaining({ policyStatus: "NON_COMPLIANT" })));
-      act(() => mockFilterProps.onTagFiltersChange([{ tagId: "t1", value: "prod" }]));
+      act(() => filterProp("onTagFiltersChange")([{ tagId: "t1", value: "prod" }]));
       await waitFor(() =>
         expect(lastRequest()).toEqual(expect.objectContaining({ tagFilters: [{ tagId: "t1", value: "prod" }] }))
       );
@@ -311,7 +353,7 @@ describe("ProjectWorkspaces", () => {
       await screen.findByText("network-production");
       listWorkspacePage.mockResolvedValue(page([]));
 
-      act(() => mockFilterProps.onStatusChange("failed"));
+      act(() => filterProp("onStatusChange")("failed"));
 
       expect(await screen.findByText("No workspaces match these filters.")).toBeInTheDocument();
       expect(screen.queryByText("No workspaces in this project.")).not.toBeInTheDocument();
@@ -412,8 +454,8 @@ describe("ProjectWorkspaces", () => {
           ],
         })
       );
-      expect(mockFilterProps.status).toBe("failed");
-      expect(mockFilterProps.search).toBe("net");
+      expect(filterProp("status")).toBe("failed");
+      expect(filterProp("search")).toBe("net");
     });
 
     it("ignores values it does not know", async () => {
@@ -430,12 +472,12 @@ describe("ProjectWorkspaces", () => {
       await screen.findByText("network-production");
       expect(screen.getByTestId("where")).toHaveTextContent(/^\/projects\/proj-1\/workspaces$/);
 
-      act(() => mockFilterProps.onStatusChange("waitingApproval"));
+      act(() => filterProp("onStatusChange")("waitingApproval"));
 
       await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("status=waitingApproval"));
-      act(() => mockFilterProps.onTagFiltersChange([{ tagId: "t1", value: "prod" }]));
+      act(() => filterProp("onTagFiltersChange")([{ tagId: "t1", value: "prod" }]));
       await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("tag=t1%7Eprod"));
-      act(() => mockFilterProps.onStatusChange("All"));
+      act(() => filterProp("onStatusChange")("All"));
       await waitFor(() => expect(screen.getByTestId("where")).not.toHaveTextContent("status="));
     });
   });

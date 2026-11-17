@@ -1,5 +1,6 @@
 import { apiPost } from "@/modules/api/apiWrapper";
 import { buildProjectSummaryFilter, getProjectIndexCounts, listProjectSummaries } from "../projectSummaryService";
+import { successData } from "@/testUtils/apiResponse";
 
 jest.mock("@/modules/api/apiWrapper", () => ({ apiPost: jest.fn() }));
 
@@ -33,7 +34,7 @@ describe("getProjectIndexCounts", () => {
     const result = await getProjectIndexCounts("org-1", ["payments-devs"]);
 
     expect(post).toHaveBeenCalledTimes(1);
-    expect(result.data).toEqual({ all: 60, attention: 55, mine: 3, empty: 1, stale: 0 });
+    expect(successData(result)).toEqual({ all: 60, attention: 55, mine: 3, empty: 1, stale: 0 });
   });
 
   it("sends the filters as variables, so a group name can never change the query text", async () => {

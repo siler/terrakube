@@ -2,7 +2,7 @@ import { Alert, Select, Skeleton, Table, Tag, Typography } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import workspaceService from "@/modules/workspaces/workspaceService";
-import { WorkspaceListItem } from "@/modules/workspaces/types";
+import type { WorkspaceListItem } from "@/modules/workspaces/workspaceService";
 import projectService from "./projectService";
 import { EffectiveVariable, VariableSource, describeSource, resolveEffectiveVariables } from "./effectiveVariables";
 

@@ -8,8 +8,8 @@ import WorkspaceTable from "@/modules/workspaces/components/WorkspaceTable/Works
 import WorkspaceCard from "@/modules/workspaces/components/WorkspaceCard";
 import WorkspaceFilter from "@/modules/workspaces/components/WorkspaceFilter";
 import EstimatedSpendRollupCard from "@/modules/workspaces/components/EstimatedSpendRollupCard";
-import { WorkspaceListItem, WorkspacePageRequest, WorkspaceTagFilter } from "@/modules/workspaces/types";
-import workspaceService from "@/modules/workspaces/workspaceService";
+import { WorkspacePageRequest, WorkspaceTagFilter } from "@/modules/workspaces/types";
+import workspaceService, { WorkspaceListItem } from "@/modules/workspaces/workspaceService";
 import { WorkspaceSortOption } from "@/modules/workspaces/utils/workspaceSort";
 import { PolicyComplianceFilter, WorkspaceStatusFilter } from "@/modules/workspaces/utils/workspaceFilter";
 import { TagModel } from "@/modules/organizations/types";
@@ -38,7 +38,7 @@ const DEFAULT_SORT: WorkspaceSortOption = "name_asc";
 const POLL_INTERVAL_MS = 10000;
 const SEARCH_DEBOUNCE_MS = 300;
 const STATUS_VALUES = WORKSPACE_STATUS_PALETTE.map((entry) => entry.value);
-const POLICY_VALUES = Object.values(PolicyComplianceFilter) as string[];
+const POLICY_VALUES = Object.values(PolicyComplianceFilter);
 const SORT_VALUES: WorkspaceSortOption[] = [
   "name_asc",
   "name_desc",
@@ -174,7 +174,7 @@ export default function ProjectWorkspaces({
       const response = await workspaceService.listWorkspacePage(request, true);
       if (sequence !== requestSequence.current) return;
 
-      if (response.isError || !response.data) {
+      if (response.isError) {
         if (!loaded) {
           setError({
             title: response.error?.status || "Failed to load workspaces",
@@ -319,9 +319,9 @@ export default function ProjectWorkspaces({
             onSortChange={firstPage(setSort)}
           />
           <Flex justify="space-between" align="center" className="project-workspaces-toolbar">
-            <Segmented
+            <Segmented<"rows" | "cards">
               value={view}
-              onChange={(value) => setView(value as "rows" | "cards")}
+              onChange={(value) => setView(value)}
               options={[
                 { value: "rows", icon: <UnorderedListOutlined />, label: "Compact" },
                 { value: "cards", icon: <AppstoreOutlined />, label: "Cards" },

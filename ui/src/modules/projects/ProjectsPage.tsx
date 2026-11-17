@@ -1,8 +1,9 @@
 import { Button, Flex, Form, Input, Modal, Pagination, Segmented, Select, Table, Tooltip, message } from "antd";
 import type { InputRef, TableProps } from "antd";
+import axios from "axios";
 import { AppstoreOutlined, PlusOutlined, SearchOutlined, UnorderedListOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import PageWrapper from "@/components/layout/PageWrapper/PageWrapper";
 import projectService, { ProjectIndexCounts } from "./projectService";
 import useApiRequest from "@/modules/api/useApiRequest";
@@ -21,6 +22,8 @@ import { attentionFilter, projectWorkspacesLink, readChoice, readPositiveInt, wi
 import DisabledReason from "./DisabledReason";
 import { useSlashToFocus } from "./useSlashToFocus";
 import StatusPill from "./StatusPill";
+import { useRequiredParam } from "@/hooks/useRequiredParam";
+import { isRecord } from "@/modules/utils/typeGuards";
 import "./Projects.css";
 
 type Props = {
@@ -86,7 +89,7 @@ function storedView(): ViewMode | null {
 }
 
 export default function ProjectsPage({ organizationName, setOrganizationName }: Props) {
-  const { id } = useParams();
+  const id = useRequiredParam("id");
   const { permissions } = useOrgPermissions(id);
   const [projects, setProjects] = useState<ProjectSummaryModel[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
@@ -130,7 +133,7 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
   const { loading, execute, error } = useApiRequest({
     action: async () => {
       const seq = ++requestSeq.current;
-      const response = await projectService.listProjectSummaries(id!, {
+      const response = await projectService.listProjectSummaries(id, {
         search: debouncedSearch,
         chip,
         groups,
@@ -138,7 +141,7 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
         page: currentPage,
         pageSize: effectivePageSize,
       });
-      return { ...response, data: response.data && { ...response.data, seq } };
+      return response.isError ? response : { ...response, data: { ...response.data, seq } };
     },
     onReturn: (data) => {
       if (data.seq !== requestSeq.current) return;
@@ -153,8 +156,8 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
   const loadCounts = useCallback(
     async (currentGroups: string[]) => {
       const [countsResponse, unassignedResponse] = await Promise.all([
-        projectService.getProjectIndexCounts(id!, currentGroups),
-        projectService.getUnassignedSummary(id!),
+        projectService.getProjectIndexCounts(id, currentGroups),
+        projectService.getUnassignedSummary(id),
       ]);
       setCountsFailed(countsResponse.isError);
       setCounts(countsResponse.isError ? null : (countsResponse.data ?? null));
@@ -168,7 +171,7 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
   useEffect(() => {
     projectService
       .getCurrentGroups()
-      .catch(() => [] as string[])
+      .catch((): string[] => [])
       .then((current) => {
         setGroups(current);
         setGroupsReady(true);
@@ -226,7 +229,7 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
     try {
       const values = await form.validateFields();
       setSubmitting(true);
-      await projectService.createProject(id!, values);
+      await projectService.createProject(id, values);
       setSearch("");
       setDebouncedSearch("");
       setChip("all");
@@ -235,14 +238,17 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
       setModalOpen(false);
       execute();
       loadCounts(groups);
-    } catch (err: any) {
-      if (err?.errorFields) return;
-      if (err?.response?.status === 403) {
+    } catch (err) {
+      // antd rejects validateFields with the field errors, which the form already shows inline.
+      if (isRecord(err) && err.errorFields) {
+        return;
+      }
+      if (axios.isAxiosError(err) && err.response?.status === 403) {
         message.error(<PermissionErrorMessage action="create projects" permission="Manage Workspaces" />);
-      } else if (err?.response?.status === 409) {
+      } else if (axios.isAxiosError(err) && err.response?.status === 409) {
         message.error("A project with this name already exists");
       } else {
-        message.error(err?.message ?? "An error occurred");
+        message.error(err instanceof Error ? err.message : "An error occurred");
       }
     } finally {
       setSubmitting(false);
@@ -336,7 +342,7 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
         // The number leads to the workspaces behind it.
         return (
           <Link
-            to={projectWorkspacesLink(id!, record.id, attentionFilter(record))}
+            to={projectWorkspacesLink(id, record.id, attentionFilter(record))}
             aria-label={`${count} need attention in ${record.name}, show them`}
           >
             {pill}
@@ -355,7 +361,7 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
         if (record.id === "unassigned" || record.nonCompliantCount === 0) return pill;
         return (
           <Link
-            to={projectWorkspacesLink(id!, record.id, { policy: "NON_COMPLIANT" })}
+            to={projectWorkspacesLink(id, record.id, { policy: "NON_COMPLIANT" })}
             aria-label={`${rollup.text} in ${record.name}, show the workspaces`}
           >
             {pill}
@@ -394,7 +400,7 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
   const showUnassigned = unassigned !== null && !filtersActive && currentPage === 1;
   const firstLoad = !hasLoadedOnce.current && loading;
   const noProjectsAtAll = hasLoadedOnce.current && !loading && totalRecords === 0 && !filtersActive && !unassigned;
-  const rows = showUnassigned ? [...projects, unassigned as ProjectSummaryModel] : projects;
+  const rows = showUnassigned && unassigned !== null ? [...projects, unassigned] : projects;
 
   return (
     <PageWrapper
@@ -449,7 +455,7 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
               style={{ minWidth: 200 }}
             />
             <SavedViews
-              orgid={id!}
+              orgid={id}
               currentQuery={viewQuery(
                 withViewState(
                   new URLSearchParams(),
@@ -459,9 +465,9 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
               )}
               onApply={applySavedView}
             />
-            <Segmented
+            <Segmented<ViewMode>
               value={effectiveView}
-              onChange={(value) => changeView(value as ViewMode)}
+              onChange={(value) => changeView(value)}
               options={[
                 { value: "cards", icon: <AppstoreOutlined />, label: "Cards" },
                 { value: "table", icon: <UnorderedListOutlined />, label: "Table" },
@@ -512,10 +518,10 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
                   }}
                 />
               )}
-              {showUnassigned && (
+              {showUnassigned && unassigned !== null && (
                 <Table<ProjectSummaryModel>
                   className="projects-table project-unassigned-table"
-                  dataSource={[unassigned as ProjectSummaryModel]}
+                  dataSource={[unassigned]}
                   columns={columns}
                   rowKey="id"
                   showHeader={false}
@@ -530,7 +536,7 @@ export default function ProjectsPage({ organizationName, setOrganizationName }: 
                 {rows.map((project) => (
                   <ProjectCard
                     key={project.id}
-                    orgid={id!}
+                    orgid={id}
                     project={project}
                     unassigned={project.id === "unassigned"}
                     canSeeTeams={permissions.manageWorkspace}

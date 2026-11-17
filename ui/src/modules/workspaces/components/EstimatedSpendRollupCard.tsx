@@ -1,7 +1,7 @@
 import { InfoCircleOutlined } from "@ant-design/icons";
 import { Tag, Tooltip, Typography } from "antd";
 import { useMemo } from "react";
-import { WorkspaceListItem } from "@/modules/workspaces/types";
+import type { WorkspaceListItem } from "@/modules/workspaces/workspaceService";
 import {
   aggregateSpendByCurrency,
   COST_ESTIMATION_DISCLAIMER,

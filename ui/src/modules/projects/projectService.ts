@@ -1,4 +1,5 @@
 import axiosInstance from "@/config/axiosConfig";
+import type { CreateBody, UpdateBody } from "@/domain/api/writeBodies";
 import { apiPost } from "@/modules/api/apiWrapper";
 import { ApiResponse } from "@/modules/api/types";
 import { ProjectModel } from "@/domain/types";
@@ -40,6 +41,9 @@ export * from "./projectConfigService";
 export * from "./projectDeleteService";
 export * from "./projectVariablesService";
 
+/** A project as the project pages and pickers show it. */
+export type Project = ProjectModel;
+
 async function listProjects(organizationId: string): Promise<ApiResponse<ProjectModel[]>> {
   const body = {
     query: `{
@@ -61,18 +65,13 @@ async function listProjects(organizationId: string): Promise<ApiResponse<Project
     }`,
   };
 
-  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
 
   if (tempData.isError) {
-    return {
-      isError: true,
-      responseCode: tempData.responseCode,
-      error: tempData.error,
-      data: [],
-    };
+    return tempData;
   }
 
   const edges = tempData.data?.organization?.edges?.[0]?.node?.project?.edges ?? [];
@@ -89,7 +88,7 @@ async function listProjects(organizationId: string): Promise<ApiResponse<Project
 }
 
 async function createProject(organizationId: string, data: { name: string; description?: string }): Promise<void> {
-  const body = {
+  const body: CreateBody<"project"> = {
     data: {
       type: "project",
       attributes: {
@@ -117,7 +116,7 @@ async function updateProject(
     ownerTeam?: string | null;
   }
 ): Promise<void> {
-  const body = {
+  const body: UpdateBody<"project"> = {
     data: {
       id: projectId,
       type: "project",
@@ -169,18 +168,13 @@ async function getProject(organizationId: string, projectId: string): Promise<Ap
     }`,
   };
 
-  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
 
   if (tempData.isError) {
-    return {
-      isError: true,
-      responseCode: tempData.responseCode,
-      error: tempData.error,
-      data: { id: "", name: "" },
-    };
+    return tempData;
   }
 
   const organization = tempData.data?.organization?.edges?.[0]?.node;

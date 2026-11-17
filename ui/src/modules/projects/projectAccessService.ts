@@ -1,4 +1,5 @@
 import axiosInstance from "@/config/axiosConfig";
+import type { CreateBody, UpdateBody } from "@/domain/api/writeBodies";
 import { apiPost } from "@/modules/api/apiWrapper";
 import { ApiResponse } from "@/modules/api/types";
 import { getProjectSummary } from "./projectSummaryService";
@@ -62,18 +63,13 @@ export async function listProjectAccess(
     }`,
   };
 
-  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
 
   if (tempData.isError) {
-    return {
-      isError: true,
-      responseCode: tempData.responseCode,
-      error: tempData.error,
-      data: [],
-    };
+    return tempData;
   }
 
   const edges = tempData.data?.organization?.edges?.[0]?.node?.project?.edges?.[0]?.node?.projectAccess?.edges ?? [];
@@ -112,7 +108,6 @@ export async function listProjectTeams(organizationId: string, projectId: string
       isError: true,
       responseCode: access.responseCode,
       error: access.error,
-      data: { teams: [], restricted: false },
     };
   }
   const teams = access.data ?? [];
@@ -131,13 +126,13 @@ export async function addProjectAccess(
   role: string,
   permissions?: ProjectAccessPermissions
 ): Promise<void> {
-  const body = {
+  const body: CreateBody<"project_access"> = {
     data: {
       type: "project_access",
       attributes: {
         name: teamName,
         role,
-        ...(permissions ?? {}),
+        ...permissions,
       },
     },
   };
@@ -158,11 +153,11 @@ export async function updateProjectAccess(
   role: string,
   permissions?: ProjectAccessPermissions
 ): Promise<void> {
-  const body = {
+  const body: UpdateBody<"project_access"> = {
     data: {
       id: accessId,
       type: "project_access",
-      attributes: { role, ...(permissions ?? {}) },
+      attributes: { role, ...permissions },
     },
   };
   await axiosInstance.patch(`organization/${organizationId}/project/${projectId}/projectAccess/${accessId}`, body, {

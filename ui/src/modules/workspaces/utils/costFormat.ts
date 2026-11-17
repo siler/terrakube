@@ -1,4 +1,4 @@
-import { WorkspaceListItem } from "@/modules/workspaces/types";
+import type { WorkspaceListItem } from "@/modules/workspaces/workspaceService";
 
 export const COST_ESTIMATION_DISCLAIMER =
   "Estimated pre-deployment monthly cost based on Terraform plan and on-demand list pricing. Does not reflect actual cloud billing, discounts, or runtime usage.";

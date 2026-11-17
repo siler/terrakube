@@ -2,7 +2,7 @@ import { Alert, Button, Flex, Input, Modal, Popconfirm, Select, Skeleton, Typogr
 import { useEffect, useState } from "react";
 import { ProjectSummaryModel } from "@/domain/types";
 import { TagModel } from "@/modules/organizations/types";
-import { WorkspaceListItem } from "@/modules/workspaces/types";
+import type { WorkspaceListItem } from "@/modules/workspaces/workspaceService";
 import projectService, { OrganizationTemplate } from "./projectService";
 import DisabledReason from "./DisabledReason";
 import { notifyProjectChanged } from "./projectEvents";

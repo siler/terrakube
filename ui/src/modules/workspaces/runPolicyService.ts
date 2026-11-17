@@ -27,6 +27,7 @@ export async function listRunPolicyResults(orgId: string, workspaceId: string): 
       }`,
       variables: { orgId, filter: `workspace.id==${quoteRsql(workspaceId)};${createdWithin(RUN_POLICY_WINDOW_DAYS)}` },
     },
+    (data) => data,
     { dataWrapped: true, contentType: "application/json" }
   );
   if (result.isError) throw new Error(result.error?.message ?? "The request failed");

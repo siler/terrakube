@@ -6,14 +6,10 @@ import containsFilter from "@/modules/workspaces/utils/containsFilter";
 export type NamedItem = { id: string; name: string };
 
 async function graphql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-  const result = await apiPost<unknown, any>(
-    "/graphql/api/v1",
-    { query, variables },
-    {
-      dataWrapped: true,
-      contentType: "application/json",
-    }
-  );
+  const result = await apiPost<unknown, any>("/graphql/api/v1", { query, variables }, (data) => data, {
+    dataWrapped: true,
+    contentType: "application/json",
+  });
   if (result.isError) throw new Error(result.error?.message ?? "The request failed");
   return result.data as T;
 }

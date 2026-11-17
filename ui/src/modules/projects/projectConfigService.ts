@@ -32,12 +32,12 @@ export async function listCollectionsForProject(
     }`,
     variables: { orgId: organizationId, filter: `scope=='PROJECT';project.id==${quoteRsql(projectId)}` },
   };
-  const result = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const result = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
   if (result.isError) {
-    return { isError: true, responseCode: result.responseCode, error: result.error, data: [] };
+    return { isError: true, responseCode: result.responseCode, error: result.error };
   }
   const edges = result.data?.organization?.edges?.[0]?.node?.collection?.edges ?? [];
   return {
@@ -146,12 +146,12 @@ export async function listProjectPolicySets(
     }`,
     variables: { orgId: organizationId },
   };
-  const result = await apiPost<unknown, any>("/graphql/api/v1", body, {
+  const result = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
     dataWrapped: true,
     contentType: "application/json",
   });
   if (result.isError) {
-    return { isError: true, responseCode: result.responseCode, error: result.error, data: [] };
+    return { isError: true, responseCode: result.responseCode, error: result.error };
   }
   const edges = result.data?.organization?.edges?.[0]?.node?.policySet?.edges ?? [];
   const sets: ProjectPolicySet[] = edges.map((edge: any) => ({
