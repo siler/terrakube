@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { message } from "antd";
 import { MemoryRouter } from "react-router-dom";
+import { JobStatus } from "@/domain/generated/apiResources";
 import { DetailsJob } from "../Details";
 import { stepLogCache } from "../stepLogCache";
 import { linkIncluded } from "@/testUtils/fixtureLinkage";
@@ -1682,8 +1683,18 @@ describe("DetailsJob Infracost estimation panel", () => {
   it("selects step-scoped infracost/<stepId> by highest stepNumber and keeps polling fingerprint stable", async () => {
     const { extractInfracostFromContext, infracostFingerprint } = await import("../Details");
     type StepArg = NonNullable<Parameters<typeof extractInfracostFromContext>[1]>[number];
-    const step1 = { id: "step-a", stepNumber: 100 } as StepArg;
-    const step2 = { id: "step-b", stepNumber: 200 } as StepArg;
+    const stepArg = (id: string, stepNumber: number): StepArg => ({
+      id,
+      name: "Plan",
+      status: JobStatus.completed,
+      stepNumber,
+      output: "",
+      outputLog: "",
+      executionDurationMs: null,
+      executionPhase: null,
+    });
+    const step1 = stepArg("step-a", 100);
+    const step2 = stepArg("step-b", 200);
 
     const payload = {
       infracost: { status: "SUCCESS" as const, currency: "USD", totalMonthlyCost: 10 },
@@ -1700,10 +1711,11 @@ describe("DetailsJob Infracost estimation panel", () => {
 
     const selected = extractInfracostFromContext(payload, [step1, step2]);
     expect(selected?.totalMonthlyCost).toBe(188.25);
+    if (!selected) throw new Error("Expected the step-scoped infracost context to be selected");
 
-    const copy = { ...selected! };
+    const copy = { ...selected };
     expect(infracostFingerprint(selected)).toBe(infracostFingerprint(copy));
-    expect(infracostFingerprint({ ...selected!, totalMonthlyCost: 190 })).not.toBe(infracostFingerprint(selected));
+    expect(infracostFingerprint({ ...selected, totalMonthlyCost: 190 })).not.toBe(infracostFingerprint(selected));
 
     getMock.mockImplementation((url: string) => {
       if (url.includes("/context/v1/")) {
@@ -1711,7 +1723,18 @@ describe("DetailsJob Infracost estimation panel", () => {
       }
       return Promise.resolve({
         data: {
-          data: { id: "1", attributes: { status: "completed" } },
+          data: {
+            id: "1",
+            attributes: { status: "completed" },
+            relationships: {
+              step: {
+                data: [
+                  { type: "step", id: "step-a" },
+                  { type: "step", id: "step-b" },
+                ],
+              },
+            },
+          },
           included: [
             { id: "step-a", type: "step", attributes: { stepNumber: 100, name: "plan1", status: "completed" } },
             { id: "step-b", type: "step", attributes: { stepNumber: 200, name: "plan2", status: "completed" } },
