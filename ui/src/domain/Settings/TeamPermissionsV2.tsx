@@ -2,8 +2,7 @@ import React, { useEffect } from "react";
 import { Checkbox, Form, Typography } from "antd";
 import SettingsSection from "@/components/settings/SettingsSection/SettingsSection";
 import { RadioChoices } from "@/components/settings/RadioChoices";
-import type { TeamRole } from "../types";
-import { isTeamRole, TEAM_ROLES, teamRoles } from "./teamRoles";
+import { isTeamRole, TEAM_ROLES, teamRoles, type TeamRole } from "./teamRoles";
 import "./TeamsTagsVariables.css";
 
 type TeamPermissionsV2Props = {

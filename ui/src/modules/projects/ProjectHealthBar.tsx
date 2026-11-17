@@ -1,7 +1,7 @@
 import { Tooltip } from "antd";
 import { Link } from "react-router-dom";
-import { ProjectSummaryModel } from "@/domain/types";
 import { HealthKey, HealthSegment, healthSegments } from "./projectHealth";
+import type { ProjectSummaryModel } from "@/modules/projects/projectSummaryService";
 
 type Props = {
   summary: ProjectSummaryModel;

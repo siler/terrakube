@@ -17,11 +17,11 @@ import { loadInbox } from "@/modules/inbox/inboxService";
 import { ProjectHealthBar } from "@/modules/projects/ProjectHealthBar";
 import { attentionBadge, shortAgo } from "@/modules/projects/projectHealth";
 import projectService from "@/modules/projects/projectService";
-import { ProjectSummaryModel } from "@/domain/types";
 import { inboxOrigin, rememberWorkspaceOrigin } from "@/modules/workspaces/workspaceOrigin";
 import { Action, ActionCard, HealthRing, StatusBadge, Tone } from "@/components/display/OverviewCards/OverviewCards";
 import { OrgOverview, complianceRate, loadOrgOverview } from "./orgOverviewService";
 import "@/modules/projects/Projects.css";
+import type { ProjectSummaryModel } from "@/modules/projects/projectSummaryService";
 
 const POLL_MS = 30000;
 const NEEDS_YOU_ROWS = 5;

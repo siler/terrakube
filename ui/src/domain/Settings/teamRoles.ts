@@ -1,8 +1,10 @@
 import { isOneOf } from "@/modules/utils/typeGuards";
-import type { TeamRole } from "../types";
 
 /** Every role a team can hold, in the order the role picker lists them. */
-export const TEAM_ROLES = ["admin", "write", "plan", "read", "custom"] as const satisfies readonly TeamRole[];
+export const TEAM_ROLES = ["admin", "write", "plan", "read", "custom"] as const;
+
+/** A role a team can hold. */
+export type TeamRole = (typeof TEAM_ROLES)[number];
 
 /** Narrows a stored or watched role value to a known role. */
 export const isTeamRole = (value: unknown): value is TeamRole => isOneOf(TEAM_ROLES, value);

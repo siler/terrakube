@@ -1,5 +1,4 @@
 import dayjs from "dayjs";
-import { ProjectSummaryModel } from "@/domain/types";
 import {
   attentionBadge,
   attentionTone,
@@ -9,6 +8,7 @@ import {
   shortAgo,
   shortDuration,
 } from "../projectHealth";
+import type { ProjectSummaryModel } from "@/modules/projects/projectSummaryService";
 
 const base: ProjectSummaryModel = {
   id: "p",

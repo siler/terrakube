@@ -1,5 +1,5 @@
 import dayjs, { type Dayjs } from "dayjs";
-import { ProjectSummaryModel } from "@/domain/types";
+import type { ProjectSummaryModel } from "@/modules/projects/projectSummaryService";
 
 export type HealthKey = "completed" | "failed" | "running" | "queued" | "waiting" | "never" | "noStatus";
 

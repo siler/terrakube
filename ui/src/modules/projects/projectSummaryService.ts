@@ -3,8 +3,40 @@ import axiosInstance from "@/config/axiosConfig";
 import { apiPost } from "@/modules/api/apiWrapper";
 import { ApiResponse } from "@/modules/api/types";
 import containsFilter from "@/modules/workspaces/utils/containsFilter";
-import { ProjectSummaryModel } from "@/domain/types";
 import quoteRsql from "@/modules/workspaces/utils/quoteRsql";
+
+// Computed by the API (project_summary) from the project's non-deleted workspaces.
+export type ProjectSummaryModel = {
+  id: string;
+  name: string;
+  description?: string;
+  /** The team that owns the project, when it has one. */
+  ownerTeam?: string | null;
+  workspaceCount: number;
+  completedCount: number;
+  failedCount: number;
+  runningCount: number;
+  queuedCount: number;
+  waitingApprovalCount: number;
+  neverRunCount: number;
+  nonCompliantCount: number;
+  hardViolationCount: number;
+  softViolationCount: number;
+  compliantCount: number;
+  exemptedCount: number;
+  lockedCount: number;
+  attentionCount: number;
+  // Workspaces driven from the CLI or API (no repository), and the ones that run from a repository.
+  cliDrivenCount: number;
+  vcsDrivenCount: number;
+  // CLI workspaces on local execution that never ran in Terrakube (included in neverRunCount): they have no run status.
+  noRunStatusCount: number;
+  lastRunAt?: string;
+  // Jobs still waiting to run, and when the oldest of them entered the queue.
+  queuedJobCount: number;
+  queuedSince?: string;
+  teamCount: number;
+};
 
 export type ProjectSummaryQuery = {
   filter?: string;

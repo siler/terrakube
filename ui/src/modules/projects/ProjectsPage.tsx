@@ -8,7 +8,6 @@ import { Link, useSearchParams } from "react-router-dom";
 import PageWrapper from "@/components/layout/PageWrapper/PageWrapper";
 import projectService, { ProjectIndexCounts } from "./projectService";
 import useApiRequest from "@/modules/api/useApiRequest";
-import { ProjectSummaryModel } from "@/domain/types";
 import { ORGANIZATION_NAME } from "../../config/actionTypes";
 import { projectNameRules } from "../../config/validation";
 import { useOrgPermissions } from "@/modules/permissions/useOrgPermissions";
@@ -27,6 +26,7 @@ import StatusPill from "./StatusPill";
 import { useRequiredParam } from "@/hooks/useRequiredParam";
 import { isRecord } from "@/modules/utils/typeGuards";
 import "./Projects.css";
+import type { ProjectSummaryModel } from "@/modules/projects/projectSummaryService";
 
 type Props = {
   organizationName: string;
