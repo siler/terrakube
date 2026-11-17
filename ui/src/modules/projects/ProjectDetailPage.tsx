@@ -22,13 +22,13 @@ import ProjectVariablesTab from "./ProjectVariablesTab";
 import { PROJECT_TAB_LABELS, ProjectTab, resolveLandingTab } from "./projectLandingTab";
 import { SECTION_LABELS, projectPath, sectionForTab, sectionFromParam } from "./projectNav";
 import useApiRequest from "@/modules/api/useApiRequest";
-import { ProjectSummaryModel } from "@/domain/types";
 import { ORGANIZATION_NAME } from "../../config/actionTypes";
 import { useOrgPermissions } from "@/modules/permissions/useOrgPermissions";
 import { PermissionErrorMessage } from "@/components/feedback/PermissionErrorMessage";
 import { SettingsPageHeader } from "@/components/settings/SettingsPageHeader";
 import { useRequiredParam } from "@/hooks/useRequiredParam";
 import "./Projects.css";
+import type { ProjectSummaryModel } from "@/modules/projects/projectSummaryService";
 
 // The banner explains what the person may do here, so it belongs where they act on access: not on every list.
 const SECTIONS_WITH_ACCESS_BANNER: string[] = ["overview", "teams", "settings"];

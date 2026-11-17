@@ -1,4 +1,3 @@
-import { ProjectSummaryModel } from "@/domain/types";
 import {
   attentionFilter,
   projectWorkspacesLink,
@@ -7,6 +6,7 @@ import {
   statusForHealth,
   withViewState,
 } from "../projectLinks";
+import type { ProjectSummaryModel } from "@/modules/projects/projectSummaryService";
 
 const base: ProjectSummaryModel = {
   id: "p",

@@ -1,10 +1,10 @@
 import { Tooltip } from "antd";
 import { Link } from "react-router-dom";
-import { ProjectSummaryModel } from "@/domain/types";
 import StatusPill from "./StatusPill";
 import { ProjectHealthBar } from "./ProjectHealthBar";
 import { attentionBadge, shortAgo } from "./projectHealth";
 import { attentionFilter, projectWorkspacesLink } from "./projectLinks";
+import type { ProjectSummaryModel } from "@/modules/projects/projectSummaryService";
 
 type Props = {
   /** False when the caller cannot see which teams have access, so the slot shows a dash and the total on hover. */

@@ -13,7 +13,6 @@ import {
 import { RingSegment } from "@/components/display/OverviewCards/overviewModel";
 import { Link, useNavigate } from "react-router-dom";
 import { EmptyState } from "@/components/feedback/EmptyState";
-import { ProjectSummaryModel } from "@/domain/types";
 import projectService, { ProjectWorkspaceBrief } from "./projectService";
 import { PROJECT_TAB_LABELS, ProjectTab, getStoredLandingTab, setLandingTab } from "./projectLandingTab";
 import { HealthKey, shortAgo, shortDuration } from "./projectHealth";
@@ -22,6 +21,7 @@ import DisabledReason from "./DisabledReason";
 import { SourceMix } from "./SourceMix";
 import { projectWorkspacesLink, statusForHealth } from "./projectLinks";
 import ProjectDelivery from "./ProjectDelivery";
+import type { ProjectSummaryModel } from "@/modules/projects/projectSummaryService";
 
 type Props = {
   orgid: string;

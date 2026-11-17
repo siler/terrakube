@@ -1,5 +1,5 @@
-import { ProjectSummaryModel } from "@/domain/types";
 import { HealthKey } from "./projectHealth";
+import type { ProjectSummaryModel } from "@/modules/projects/projectSummaryService";
 
 export type WorkspaceListFilter = { status?: string; policy?: string };
 
