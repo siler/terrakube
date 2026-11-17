@@ -15,7 +15,9 @@ jest.mock("@/modules/organizations/useOrganizationSummaries", () => ({
   useOrganizationSummaries: () => ({ updateOrganization, removeOrganization: jest.fn() }),
 }));
 
-const ORGANIZATION_ITEM = "organization/org-1?fields[organization]=name,description,executionMode,icon";
+const ORGANIZATION_ITEM =
+  "organization/org-1?fields[organization]=name,description,executionMode,icon,projectLandingTab," +
+  "managedInCodeRepository,managedInCodeMode";
 
 // Answers only the exact URLs given, so a request that drops a field fails the test.
 const respondTo = (routes: Record<string, unknown>) =>
@@ -58,7 +60,15 @@ describe("GeneralSettings", () => {
           data: {
             type: "organization",
             id: "org-1",
-            attributes: { name: "acme", description: "", executionMode: "remote", icon: "FaBuilding:#000000" },
+            attributes: {
+              name: "acme",
+              description: "",
+              executionMode: "remote",
+              projectLandingTab: null,
+              managedInCodeRepository: null,
+              managedInCodeMode: null,
+              icon: "FaBuilding:#000000",
+            },
           },
         },
         expect.anything()

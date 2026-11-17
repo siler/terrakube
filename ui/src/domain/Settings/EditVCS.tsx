@@ -39,7 +39,7 @@ export const EditVCS = ({ vcsId, setMode, loadVCS }: Props) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [vcsTypeExtended, setVcsTypeExtended] = useState<VcsTypeExtended>(VcsTypeExtended.GITHUB);
-  const [connectionType, setConnectionType] = useState<VcsConnectionType>(VcsConnectionType.OAUTH);
+  const [connectionType, setConnectionType] = useState<VcsConnectionType | null>(VcsConnectionType.OAUTH);
   const [callbackId, setCallbackId] = useState(vcsId);
   const [form] = Form.useForm<EditVcsForm>();
 

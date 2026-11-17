@@ -190,7 +190,8 @@ export const VCSSettings = ({ vcsMode, vcsId, managePermission = true }: Props) 
         </Typography.Title>
         <div className="resource-list">
           {vcs.map((item) => {
-            const status = usesOAuthFlow(item.vcsType, item.connectionType) ? STATUS_TAGS[item.status] : undefined;
+            const status =
+              usesOAuthFlow(item.vcsType, item.connectionType) && item.status ? STATUS_TAGS[item.status] : undefined;
             return (
               <ResourceCard
                 key={item.id}
