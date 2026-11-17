@@ -144,7 +144,8 @@ export default function JsonViewer({ value, text, label }: Props) {
   const parsed = useMemo(() => {
     if (text === undefined) return { ok: true, value };
     try {
-      return { ok: true, value: JSON.parse(text) as unknown };
+      const parsedValue: unknown = JSON.parse(text);
+      return { ok: true, value: parsedValue };
     } catch {
       return { ok: false, value: undefined };
     }
