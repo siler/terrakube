@@ -1,5 +1,9 @@
 import { InfracostContext, JobStep } from "../types";
 
+// The context payload has no schema upstream, so any object is surfaced as-is.
+const isInfracostContext = (value: unknown): value is InfracostContext => typeof value === "object" && value !== null;
+
+/** The newest step's Infracost result in a job context, else any prefixed one, else the legacy `infracost` key. */
 export function extractInfracostFromContext(
   data: Record<string, unknown> | undefined | null,
   steps?: JobStep[]
@@ -12,24 +16,25 @@ export function extractInfracostFromContext(
     for (const step of sorted) {
       if (!step?.id) continue;
       const candidate = data[`infracost/${step.id}`];
-      if (candidate && typeof candidate === "object") {
-        return candidate as InfracostContext;
+      if (isInfracostContext(candidate)) {
+        return candidate;
       }
     }
   }
   let matchedPrefixed: InfracostContext | undefined;
   for (const [key, value] of Object.entries(data)) {
-    if (key.startsWith("infracost/") && value && typeof value === "object") {
-      matchedPrefixed = value as InfracostContext;
+    if (key.startsWith("infracost/") && isInfracostContext(value)) {
+      matchedPrefixed = value;
     }
   }
   if (matchedPrefixed) {
     return matchedPrefixed;
   }
   const legacy = data.infracost;
-  return legacy && typeof legacy === "object" ? (legacy as InfracostContext) : undefined;
+  return isInfracostContext(legacy) ? legacy : undefined;
 }
 
+/** A string that changes whenever anything the cost panel shows changes. */
 export function infracostFingerprint(ctx: InfracostContext | undefined): string {
   if (!ctx) return "";
   return [
