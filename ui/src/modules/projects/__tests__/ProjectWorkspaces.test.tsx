@@ -362,7 +362,14 @@ describe("ProjectWorkspaces", () => {
 
   it("marks tags that came from the project", async () => {
     listWorkspacePage.mockResolvedValue(
-      page([workspace({ tags: [{ tagId: "t-env", value: "prod" }, { tagId: "t-own" }] })])
+      page([
+        workspace({
+          tags: [
+            { tagId: "t-env", value: "prod" },
+            { tagId: "t-own", value: null },
+          ],
+        }),
+      ])
     );
     renderTab();
 

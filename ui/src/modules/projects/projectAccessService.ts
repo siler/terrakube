@@ -1,57 +1,32 @@
 import axiosInstance from "@/config/axiosConfig";
 import type { CreateBody, UpdateBody } from "@/domain/api/writeBodies";
-import { apiPost } from "@/modules/api/apiWrapper";
+import { graphql } from "@/domain/generated/graphql";
+import type { ProjectAccessListQuery } from "@/domain/generated/graphql/graphql";
+import { apiGraphQL } from "@/modules/api/apiWrapper";
+import { ConnectionNode, connectionNodes, graphqlRequest } from "@/modules/api/graphqlRequest";
 import { ApiResponse } from "@/modules/api/types";
 import { getProjectSummary } from "./projectSummaryService";
 
-export type ProjectAccessModel = {
-  id: string;
-  name: string;
-  role: string;
-  manageWorkspace: boolean;
-  manageState: boolean;
-  manageJob: boolean;
-  planJob: boolean;
-  approveJob: boolean;
-  destroyJob: boolean;
-};
-
-// The individual permissions a team gets on every workspace of the project when its role is "custom".
-export type ProjectAccessPermissions = {
-  manageWorkspace: boolean;
-  manageState: boolean;
-  planJob: boolean;
-  approveJob: boolean;
-  destroyJob: boolean;
-};
-
-// Read through the organization, because a caller who only has project access gets nothing from the root project
-// collection. A caller who cannot manage the project's access sees the project but an empty list here.
-export async function listProjectAccess(
-  organizationId: string,
-  projectId: string
-): Promise<ApiResponse<ProjectAccessModel[]>> {
-  const body = {
-    query: `{
-      organization(ids: ["${organizationId}"]) {
-        edges {
-          node {
-            project(ids: ["${projectId}"]) {
-              edges {
-                node {
-                  projectAccess {
-                    edges {
-                      node {
-                        id
-                        name
-                        role
-                        manageWorkspace
-                        manageState
-                        manageJob
-                        planJob
-                        approveJob
-                        destroyJob
-                      }
+const ProjectAccessList = graphql(`
+  query ProjectAccessList($organizationIds: [String], $projectIds: [String]) {
+    organization(ids: $organizationIds) {
+      edges {
+        node {
+          project(ids: $projectIds) {
+            edges {
+              node {
+                projectAccess {
+                  edges {
+                    node {
+                      id
+                      name
+                      role
+                      manageWorkspace
+                      manageState
+                      manageJob
+                      planJob
+                      approveJob
+                      destroyJob
                     }
                   }
                 }
@@ -60,35 +35,49 @@ export async function listProjectAccess(
           }
         }
       }
-    }`,
-  };
-
-  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
-    dataWrapped: true,
-    contentType: "application/json",
-  });
-
-  if (tempData.isError) {
-    return tempData;
+    }
   }
+`);
 
-  const edges = tempData.data?.organization?.edges?.[0]?.node?.project?.edges?.[0]?.node?.projectAccess?.edges ?? [];
+type ProjectAccessNode = ConnectionNode<
+  ConnectionNode<ConnectionNode<ProjectAccessListQuery["organization"]>["project"]>["projectAccess"]
+>;
 
-  return {
-    isError: false,
-    responseCode: tempData.responseCode,
-    data: edges.map((edge: any) => ({
-      id: edge.node.id,
-      name: edge.node.name,
-      role: edge.node.role ?? "custom",
-      manageWorkspace: edge.node.manageWorkspace ?? false,
-      manageState: edge.node.manageState ?? false,
-      manageJob: edge.node.manageJob ?? false,
-      planJob: edge.node.planJob ?? false,
-      approveJob: edge.node.approveJob ?? false,
-      destroyJob: edge.node.destroyJob ?? true,
-    })),
-  };
+const toProjectAccess = (node: ProjectAccessNode) => ({
+  id: node.id ?? "",
+  name: node.name ?? "",
+  role: node.role ?? "custom",
+  manageWorkspace: node.manageWorkspace ?? false,
+  manageState: node.manageState ?? false,
+  manageJob: node.manageJob ?? false,
+  planJob: node.planJob ?? false,
+  approveJob: node.approveJob ?? false,
+  destroyJob: node.destroyJob ?? true,
+});
+
+/** A team's access to a project, with the API's unset permissions read as their defaults. */
+export type ProjectAccessModel = ReturnType<typeof toProjectAccess>;
+
+/** The individual permissions a team gets on every workspace of the project when its role is "custom". */
+export type ProjectAccessPermissions = Pick<
+  ProjectAccessModel,
+  "manageWorkspace" | "manageState" | "planJob" | "approveJob" | "destroyJob"
+>;
+
+// Read through the organization, because a caller who only has project access gets nothing from the root project
+// collection. A caller who cannot manage the project's access sees the project but an empty list here.
+export async function listProjectAccess(
+  organizationId: string,
+  projectId: string
+): Promise<ApiResponse<ProjectAccessModel[]>> {
+  return apiGraphQL(async () => {
+    const data = await graphqlRequest(ProjectAccessList, {
+      organizationIds: [organizationId],
+      projectIds: [projectId],
+    });
+    const project = connectionNodes(connectionNodes(data.organization)[0]?.project)[0];
+    return connectionNodes(project?.projectAccess).map(toProjectAccess);
+  });
 }
 
 export type ProjectTeams = {

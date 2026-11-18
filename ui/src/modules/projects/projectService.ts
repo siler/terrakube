@@ -1,8 +1,10 @@
 import axiosInstance from "@/config/axiosConfig";
 import type { CreateBody, UpdateBody } from "@/domain/api/writeBodies";
-import { apiPost } from "@/modules/api/apiWrapper";
+import { graphql } from "@/domain/generated/graphql";
+import type { ProjectByIdQuery, ProjectListQuery } from "@/domain/generated/graphql/graphql";
+import { apiGraphQL } from "@/modules/api/apiWrapper";
+import { ConnectionNode, connectionNodes, graphqlRequest } from "@/modules/api/graphqlRequest";
 import { ApiResponse } from "@/modules/api/types";
-import { ProjectModel } from "@/domain/types";
 import {
   listProjectSummaries,
   getProjectIndexCounts,
@@ -41,50 +43,90 @@ export * from "./projectConfigService";
 export * from "./projectDeleteService";
 export * from "./projectVariablesService";
 
-/** A project as the project pages and pickers show it. */
-export type Project = ProjectModel;
+graphql(`
+  fragment ProjectFields on Project {
+    id
+    name
+    description
+  }
+`);
 
-async function listProjects(organizationId: string): Promise<ApiResponse<ProjectModel[]>> {
-  const body = {
-    query: `{
-      organization(ids: ["${organizationId}"]) {
-        edges {
-          node {
-            project {
-              edges {
-                node {
-                  id
-                  name
-                  description
-                }
+const ProjectList = graphql(`
+  query ProjectList($organizationIds: [String]) {
+    organization(ids: $organizationIds) {
+      edges {
+        node {
+          project {
+            edges {
+              node {
+                ...ProjectFields
               }
             }
           }
         }
       }
-    }`,
-  };
-
-  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
-    dataWrapped: true,
-    contentType: "application/json",
-  });
-
-  if (tempData.isError) {
-    return tempData;
+    }
   }
+`);
 
-  const edges = tempData.data?.organization?.edges?.[0]?.node?.project?.edges ?? [];
+const ProjectById = graphql(`
+  query ProjectById($organizationIds: [String], $projectIds: [String]) {
+    organization(ids: $organizationIds) {
+      edges {
+        node {
+          projectLandingTab
+          executionMode
+          project(ids: $projectIds) {
+            edges {
+              node {
+                ...ProjectFields
+                landingTab
+                defaultTerraformVersion
+                defaultExecutionMode
+                defaultTemplate
+                ownerTeam
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`);
 
-  return {
-    isError: false,
-    responseCode: tempData.responseCode,
-    data: edges.map((edge: any) => ({
-      id: edge.node.id,
-      name: edge.node.name,
-      description: edge.node.description,
-    })),
-  };
+type ProjectNode = ConnectionNode<ConnectionNode<ProjectListQuery["organization"]>["project"]>;
+
+const toProject = (node: ProjectNode) => ({
+  id: node.id ?? "",
+  name: node.name ?? "",
+  description: node.description ?? undefined,
+});
+
+/** A project as the project pages and pickers show it. */
+export type Project = ReturnType<typeof toProject>;
+
+type ProjectOrganization = ConnectionNode<ProjectByIdQuery["organization"]>;
+type ProjectDetailsNode = ConnectionNode<ProjectOrganization["project"]>;
+
+const toProjectDetails = (organization: ProjectOrganization | undefined, node: ProjectDetailsNode | undefined) => ({
+  ...(node ? toProject(node) : { id: "", name: "", description: undefined }),
+  landingTab: node?.landingTab ?? undefined,
+  organizationLandingTab: organization?.projectLandingTab ?? undefined,
+  defaultTerraformVersion: node?.defaultTerraformVersion ?? undefined,
+  defaultExecutionMode: node?.defaultExecutionMode ?? undefined,
+  defaultTemplate: node?.defaultTemplate ?? undefined,
+  ownerTeam: node?.ownerTeam ?? undefined,
+  organizationExecutionMode: organization?.executionMode ?? undefined,
+});
+
+/** A project with its defaults and the organization defaults they fall back to, as the project page reads it. */
+export type ProjectDetails = ReturnType<typeof toProjectDetails>;
+
+async function listProjects(organizationId: string): Promise<ApiResponse<Project[]>> {
+  return apiGraphQL(async () => {
+    const data = await graphqlRequest(ProjectList, { organizationIds: [organizationId] });
+    return connectionNodes(connectionNodes(data.organization)[0]?.project).map(toProject);
+  });
 }
 
 async function createProject(organizationId: string, data: { name: string; description?: string }): Promise<void> {
@@ -140,62 +182,12 @@ async function updateProject(
   });
 }
 
-async function getProject(organizationId: string, projectId: string): Promise<ApiResponse<ProjectModel>> {
-  const body = {
-    query: `{
-      organization(ids: ["${organizationId}"]) {
-        edges {
-          node {
-            projectLandingTab
-            executionMode
-            project(ids: ["${projectId}"]) {
-              edges {
-                node {
-                  id
-                  name
-                  description
-                  landingTab
-                  defaultTerraformVersion
-                  defaultExecutionMode
-                  defaultTemplate
-                  ownerTeam
-                }
-              }
-            }
-          }
-        }
-      }
-    }`,
-  };
-
-  const tempData = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
-    dataWrapped: true,
-    contentType: "application/json",
+async function getProject(organizationId: string, projectId: string): Promise<ApiResponse<ProjectDetails>> {
+  return apiGraphQL(async () => {
+    const data = await graphqlRequest(ProjectById, { organizationIds: [organizationId], projectIds: [projectId] });
+    const organization = connectionNodes(data.organization)[0];
+    return toProjectDetails(organization, connectionNodes(organization?.project)[0]);
   });
-
-  if (tempData.isError) {
-    return tempData;
-  }
-
-  const organization = tempData.data?.organization?.edges?.[0]?.node;
-  const node = organization?.project?.edges?.[0]?.node;
-
-  return {
-    isError: false,
-    responseCode: tempData.responseCode,
-    data: {
-      id: node?.id ?? "",
-      name: node?.name ?? "",
-      description: node?.description,
-      landingTab: node?.landingTab ?? undefined,
-      organizationLandingTab: organization?.projectLandingTab ?? undefined,
-      defaultTerraformVersion: node?.defaultTerraformVersion ?? undefined,
-      defaultExecutionMode: node?.defaultExecutionMode ?? undefined,
-      defaultTemplate: node?.defaultTemplate ?? undefined,
-      ownerTeam: node?.ownerTeam ?? undefined,
-      organizationExecutionMode: organization?.executionMode ?? undefined,
-    },
-  };
 }
 
 async function deleteProject(organizationId: string, projectId: string): Promise<void> {

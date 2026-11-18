@@ -17,5 +17,8 @@ export const workspaceListItem = (
   tags: [],
   projectId: undefined,
   projectName: undefined,
+  currentMonthlyCost: null,
+  costCurrency: null,
+  costUpdatedAt: null,
   ...fields,
 });

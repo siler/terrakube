@@ -7,6 +7,7 @@ import {
   parseCostAmount,
 } from "../costFormat";
 import type { WorkspaceListItem } from "@/modules/workspaces/workspaceService";
+import { workspaceListItem } from "@/testUtils/workspaceListItem";
 
 describe("costFormat utilities", () => {
   it("parses numeric and string amounts safely", () => {
@@ -56,7 +57,7 @@ describe("costFormat utilities", () => {
 
   it("aggregates spend grouped per currency without mixing currencies and groups by project", () => {
     const workspaces: WorkspaceListItem[] = [
-      {
+      workspaceListItem({
         id: "w1",
         name: "prod-us",
         iacType: "terraform",
@@ -66,8 +67,8 @@ describe("costFormat utilities", () => {
         projectName: "Core Platform",
         currentMonthlyCost: 200,
         costCurrency: "USD",
-      },
-      {
+      }),
+      workspaceListItem({
         id: "w2",
         name: "staging-us",
         iacType: "terraform",
@@ -77,8 +78,8 @@ describe("costFormat utilities", () => {
         projectName: "Core Platform",
         currentMonthlyCost: 50.5,
         costCurrency: "USD",
-      },
-      {
+      }),
+      workspaceListItem({
         id: "w3",
         name: "prod-eu",
         iacType: "terraform",
@@ -88,8 +89,8 @@ describe("costFormat utilities", () => {
         projectName: "EU Edge",
         currentMonthlyCost: 110,
         costCurrency: "EUR",
-      },
-      {
+      }),
+      workspaceListItem({
         id: "w4",
         name: "unpriced-ws",
         iacType: "terraform",
@@ -99,7 +100,7 @@ describe("costFormat utilities", () => {
         projectName: "EU Edge",
         currentMonthlyCost: null,
         costCurrency: null,
-      },
+      }),
     ];
 
     const summary = aggregateSpendByCurrency(workspaces);

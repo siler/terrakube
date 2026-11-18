@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
 import PageWrapper from "@/components/layout/PageWrapper/PageWrapper";
-import projectService, { OrganizationTemplate, type Project } from "./projectService";
+import projectService, { OrganizationTemplate, type ProjectDetails } from "./projectService";
 import { useProjectPermissions } from "@/modules/permissions/useProjectPermissions";
 import ProjectWorkspaces from "./ProjectWorkspaces";
 import ProjectAccessTab from "./ProjectAccessTab";
@@ -51,7 +51,7 @@ type ProjectForm = {
 type GeneralProps = {
   orgid: string;
   projectId: string;
-  project: Project | null;
+  project: ProjectDetails | null;
   assignedWorkspacesCount: number;
   manageWorkspace: boolean;
   canUpdateProject: boolean;
@@ -278,7 +278,7 @@ export default function ProjectDetailPage({ organizationName, setOrganizationNam
   const { section: sectionParam } = useParams();
   const navigate = useNavigate();
   const section = sectionFromParam(sectionParam);
-  const [project, setProject] = useState<Project | null>(null);
+  const [project, setProject] = useState<ProjectDetails | null>(null);
   const landedOn = useRef<string | undefined>(undefined);
   const [summary, setSummary] = useState<ProjectSummaryModel | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
@@ -404,9 +404,7 @@ export default function ProjectDetailPage({ organizationName, setOrganizationNam
         { label: organizationName, path: "/" },
         { label: "Projects", path: `/organizations/${orgid}/projects` },
         { label: project?.name ?? "Project", path: projectPath(orgid, id) },
-        ...(section === "overview"
-          ? []
-          : [{ label: SECTION_LABELS[section], path: projectPath(orgid, id, section) }]),
+        ...(section === "overview" ? [] : [{ label: SECTION_LABELS[section], path: projectPath(orgid, id, section) }]),
       ]}
       actions={
         <Space>

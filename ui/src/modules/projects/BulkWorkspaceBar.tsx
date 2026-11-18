@@ -1,7 +1,7 @@
 import { Alert, Button, Flex, Input, Modal, Popconfirm, Select, Skeleton, Typography, message } from "antd";
 import { useEffect, useState } from "react";
 import { ProjectSummaryModel } from "@/domain/types";
-import { TagModel } from "@/modules/organizations/types";
+import type { TagModel } from "@/modules/organizations/organizationService";
 import type { WorkspaceListItem } from "@/modules/workspaces/workspaceService";
 import projectService, { OrganizationTemplate } from "./projectService";
 import DisabledReason from "./DisabledReason";
