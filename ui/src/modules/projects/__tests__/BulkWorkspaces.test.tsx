@@ -15,6 +15,7 @@ import {
   removeWorkspacesFromProject,
   setWorkspacesLocked,
 } from "../bulkWorkspaceActions";
+import { workspaceListItem } from "@/testUtils/workspaceListItem";
 
 jest.mock("@/config/axiosConfig", () => ({
   __esModule: true,
@@ -41,14 +42,13 @@ const post = axiosAuxiliary.post as jest.Mock;
 const patch = axiosAuxiliary.patch as jest.Mock;
 const graphql = apiPost as jest.Mock;
 
-const item = (id: string, overrides: Partial<WorkspaceListItem> = {}): WorkspaceListItem => ({
-  id,
-  name: `ws-${id}`,
-  iacType: "terraform",
-  source: "empty",
-  tags: [],
-  ...overrides,
-});
+const item = (id: string, overrides: Partial<WorkspaceListItem> = {}): WorkspaceListItem =>
+  workspaceListItem({
+    id,
+    name: `ws-${id}`,
+    source: "empty",
+    ...overrides,
+  });
 
 describe("bulk workspace actions", () => {
   beforeEach(() => jest.clearAllMocks());
@@ -99,7 +99,11 @@ describe("bulk workspace actions", () => {
 
     const outcome = await addTagToWorkspaces(
       "org",
-      [item("w1", { tags: [{ tagId: "t1" }] }), item("w2"), item("w3", { tags: [{ tagId: "other" }] })],
+      [
+        item("w1", { tags: [{ tagId: "t1", value: null }] }),
+        item("w2"),
+        item("w3", { tags: [{ tagId: "other", value: null }] }),
+      ],
       "t1",
       " prod "
     );

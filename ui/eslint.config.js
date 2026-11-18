@@ -9,7 +9,17 @@ import jsxA11y from "eslint-plugin-jsx-a11y";
 import prettier from "eslint-plugin-prettier/recommended";
 
 export default tseslint.config(
-  { ignores: ["vite.config.mts", "vite-env.d.ts", "build", "public"] },
+  {
+    ignores: [
+      "vite.config.mts",
+      "vite-env.d.ts",
+      "build",
+      "public",
+      // graphql-codegen output, regenerated on every run and checked by `graphql-codegen --check`
+      "src/domain/generated/graphql/",
+      "src/domain/generated/graphql-subscriptions/",
+    ],
+  },
   {
     files: ["**/*.{ts,tsx}"],
     extends: [

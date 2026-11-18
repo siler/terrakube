@@ -110,7 +110,7 @@ export const GeneralSettings = ({ managePermission = true }: Props) => {
           message.success("Organization updated successfully");
           const nextDefaultProjectId = selectedProjectId ?? null;
           setOrganization((prev) => (prev ? { ...prev, default_project_id: nextDefaultProjectId } : prev));
-          updateOrganization(orgid, { ...values, default_project_id: nextDefaultProjectId, icon: iconField });
+          updateOrganization(orgid, { ...values, icon: iconField });
           cacheOrganizationName(orgid, values.name);
           clearManagedInCode(orgid);
         } else {

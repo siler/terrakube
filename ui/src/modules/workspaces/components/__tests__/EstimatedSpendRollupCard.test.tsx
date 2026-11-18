@@ -1,20 +1,21 @@
 import { render, screen } from "@testing-library/react";
 import EstimatedSpendRollupCard from "../EstimatedSpendRollupCard";
 import type { WorkspaceListItem } from "@/modules/workspaces/workspaceService";
+import { workspaceListItem } from "@/testUtils/workspaceListItem";
 
 describe("EstimatedSpendRollupCard", () => {
   it("renders nothing when no workspace has cost data", () => {
     const { container } = render(
       <EstimatedSpendRollupCard
         workspaces={[
-          {
+          workspaceListItem({
             id: "ws-1",
             name: "unpriced",
             iacType: "terraform",
             tags: [],
             source: "",
             currentMonthlyCost: null,
-          },
+          }),
         ]}
       />
     );
@@ -24,7 +25,7 @@ describe("EstimatedSpendRollupCard", () => {
 
   it("renders separate currency totals and project breakdown without cross-currency summing", () => {
     const workspaces: WorkspaceListItem[] = [
-      {
+      workspaceListItem({
         id: "ws-1",
         name: "us-app",
         iacType: "terraform",
@@ -34,8 +35,8 @@ describe("EstimatedSpendRollupCard", () => {
         projectName: "Payments",
         currentMonthlyCost: 150.25,
         costCurrency: "USD",
-      },
-      {
+      }),
+      workspaceListItem({
         id: "ws-2",
         name: "eu-app",
         iacType: "terraform",
@@ -45,8 +46,8 @@ describe("EstimatedSpendRollupCard", () => {
         projectName: "Compliance",
         currentMonthlyCost: 80,
         costCurrency: "EUR",
-      },
-      {
+      }),
+      workspaceListItem({
         id: "ws-3",
         name: "no-cost",
         iacType: "terraform",
@@ -55,7 +56,7 @@ describe("EstimatedSpendRollupCard", () => {
         projectId: "p2",
         projectName: "Compliance",
         currentMonthlyCost: null,
-      },
+      }),
     ];
 
     render(
@@ -81,7 +82,7 @@ describe("EstimatedSpendRollupCard", () => {
     render(
       <EstimatedSpendRollupCard
         workspaces={[
-          {
+          workspaceListItem({
             id: "ws-1",
             name: "us-app",
             iacType: "terraform",
@@ -89,7 +90,7 @@ describe("EstimatedSpendRollupCard", () => {
             source: "",
             currentMonthlyCost: 150.25,
             costCurrency: "USD",
-          },
+          }),
         ]}
       />
     );
@@ -102,7 +103,7 @@ describe("EstimatedSpendRollupCard", () => {
     const { rerender } = render(
       <EstimatedSpendRollupCard
         workspaces={[
-          {
+          workspaceListItem({
             id: "ws-1",
             name: "us-app",
             iacType: "terraform",
@@ -110,7 +111,7 @@ describe("EstimatedSpendRollupCard", () => {
             source: "",
             currentMonthlyCost: 150.25,
             costCurrency: "USD",
-          },
+          }),
         ]}
         costSortActive
       />

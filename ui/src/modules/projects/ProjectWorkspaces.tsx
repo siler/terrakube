@@ -12,7 +12,7 @@ import { WorkspacePageRequest, WorkspaceTagFilter } from "@/modules/workspaces/t
 import workspaceService, { WorkspaceListItem } from "@/modules/workspaces/workspaceService";
 import { WorkspaceSortOption } from "@/modules/workspaces/utils/workspaceSort";
 import { PolicyComplianceFilter, WorkspaceStatusFilter } from "@/modules/workspaces/utils/workspaceFilter";
-import { TagModel } from "@/modules/organizations/types";
+import type { TagModel } from "@/modules/organizations/organizationService";
 import { ErrorInformation } from "@/modules/api/types";
 import { usePolling } from "@/hooks";
 import { SettingsPageHeader } from "@/components/settings/SettingsPageHeader";
