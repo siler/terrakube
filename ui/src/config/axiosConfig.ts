@@ -58,6 +58,15 @@ export const axiosAuxiliary = axios.create({
   withCredentials: sendCookiesWithRequests,
 });
 
+/**
+ * {@link axiosGraphQL} with {@link axiosAuxiliary}'s failure handling: for GraphQL reads whose caller reports a
+ * failure itself, so it never activates or clears the application-wide backend-error screen.
+ */
+export const axiosGraphQLAuxiliary = axios.create({
+  baseURL: graphqlUrl(),
+  withCredentials: sendCookiesWithRequests,
+});
+
 // Origins that may receive the user's access token: the Terrakube API and the configured registry.
 function tokenOrigins(): string[] {
   const origins: string[] = [];
@@ -112,6 +121,7 @@ axiosInstance.interceptors.request.use(attachAuthToken, rejectError);
 axiosGraphQL.interceptors.request.use(attachAuthToken, rejectError);
 axiosRegistry.interceptors.request.use(attachAuthToken, rejectError);
 axiosAuxiliary.interceptors.request.use(attachAuthToken, rejectError);
+axiosGraphQLAuxiliary.interceptors.request.use(attachAuthToken, rejectError);
 
 // Shared response interceptor that enriches 403 errors with a clear message
 function handleResponseSuccess(response: AxiosResponse) {
@@ -160,6 +170,7 @@ axiosInstance.interceptors.response.use(handleResponseSuccess, handleResponseErr
 axiosGraphQL.interceptors.response.use(handleResponseSuccess, handleResponseError);
 axiosRegistry.interceptors.response.use(handleResponseSuccess, handleResponseError);
 axiosAuxiliary.interceptors.response.use((response) => response, handleAuxiliaryResponseError);
+axiosGraphQLAuxiliary.interceptors.response.use((response) => response, handleAuxiliaryResponseError);
 
 /**
  * Reads the first JSON:API error's `detail` from a response body, or undefined when the body has none.

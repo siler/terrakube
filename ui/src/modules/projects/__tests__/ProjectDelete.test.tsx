@@ -1,13 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import workspaceService from "@/modules/workspaces/workspaceService";
 import projectService, { DeletePreflight } from "../projectService";
 import ProjectDeleteDialog from "../ProjectDeleteDialog";
 import { deleteProjectWithContents } from "../projectDelete";
 import { removeWorkspacesFromProject } from "../bulkWorkspaceActions";
 
+const mockListWorkspacePage = jest.fn<Promise<unknown>, unknown[]>();
 jest.mock("@/modules/workspaces/workspaceService", () => ({
   __esModule: true,
-  default: { listWorkspacePage: jest.fn() },
+  default: { listWorkspacePage: (...args: unknown[]) => mockListWorkspacePage(...args) },
 }));
 jest.mock("../bulkWorkspaceActions", () => ({ removeWorkspacesFromProject: jest.fn() }));
 jest.mock("../projectService", () => ({
@@ -21,9 +21,9 @@ jest.mock("../projectService", () => ({
   },
 }));
 
-const list = workspaceService.listWorkspacePage as jest.Mock;
-const remove = removeWorkspacesFromProject as jest.Mock;
-const service = projectService as jest.Mocked<typeof projectService>;
+const list = mockListWorkspacePage;
+const remove = jest.mocked(removeWorkspacesFromProject);
+const service = jest.mocked(projectService);
 
 const preflight: DeletePreflight = {
   teamCount: 3,
@@ -92,6 +92,23 @@ describe("deleteProjectWithContents", () => {
     );
 
     expect(service.deleteProject).not.toHaveBeenCalled();
+  });
+
+  it("explains a failed step by the API's detail, then the error's own message", async () => {
+    list.mockResolvedValue(pageOf([]));
+    const conflict = { response: { status: 409, data: { errors: [{ detail: "the project still has workspaces" }] } } };
+    service.deleteProject.mockRejectedValueOnce(conflict);
+
+    const failure = deleteProjectWithContents("org", "p1", preflight);
+
+    await expect(failure).rejects.toThrow(/^the project still has workspaces$/);
+    await expect(failure).rejects.toHaveProperty("cause", conflict);
+
+    service.deleteProject.mockRejectedValueOnce(new Error("socket hang up"));
+    await expect(deleteProjectWithContents("org", "p1", preflight)).rejects.toThrow(/^socket hang up$/);
+
+    service.deleteProject.mockRejectedValueOnce({});
+    await expect(deleteProjectWithContents("org", "p1", preflight)).rejects.toThrow(/^A step failed$/);
   });
 
   it("does not delete the project when the workspaces cannot be listed", async () => {

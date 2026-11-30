@@ -1,3 +1,4 @@
+import { isOneOf } from "@/modules/utils/typeGuards";
 import { HealthKey } from "./projectHealth";
 import type { ProjectSummaryModel } from "@/modules/projects/projectSummaryService";
 
@@ -41,12 +42,15 @@ export function attentionFilter(summary: ProjectSummaryModel): WorkspaceListFilt
   return {};
 }
 
-type Allowed = readonly string[];
-
 /** Reads one query parameter, accepting only known values so a hand-edited link cannot break the page. */
-export function readChoice<T extends string>(params: URLSearchParams, name: string, allowed: Allowed, fallback: T): T {
+export function readChoice<T extends string>(
+  params: URLSearchParams,
+  name: string,
+  allowed: readonly T[],
+  fallback: T
+): T {
   const value = params.get(name);
-  return value && allowed.includes(value) ? (value as T) : fallback;
+  return value && isOneOf(allowed, value) ? value : fallback;
 }
 
 export function readPositiveInt(params: URLSearchParams, name: string, fallback: number): number {

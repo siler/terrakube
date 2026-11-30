@@ -2,16 +2,19 @@ import { mapWithLimit } from "@/modules/utils/mapWithLimit";
 // The auxiliary client keeps a failure local: the default client would replace the whole page with the API error
 // screen for one workspace that failed, hiding the per-workspace report below.
 import { axiosAuxiliary } from "@/config/axiosConfig";
-import { apiPost } from "@/modules/api/apiWrapper";
+import { graphql } from "@/domain/generated/graphql";
+import { apiGraphQL } from "@/modules/api/apiWrapper";
+import { auxiliaryGraphqlRequest, connectionNodes } from "@/modules/api/graphqlRequest";
 import quoteRsql from "@/modules/workspaces/utils/quoteRsql";
 import workspaceService from "@/modules/workspaces/workspaceService";
+import { failureReason, failureStatus } from "./requestFailure";
 
 export type BulkOutcome = { succeeded: string[]; failed: { id: string; reason: string }[] };
 
-function reasonFor(error: any): string {
-  const status = error?.response?.status;
+function reasonFor(error: unknown): string {
+  const status = failureStatus(error);
   if (status === 403 || status === 404) return "You do not have permission to change this workspace or project";
-  return error?.response?.data?.errors?.[0]?.detail ?? error?.message ?? "Unknown error";
+  return failureReason(error) ?? "Unknown error";
 }
 
 // A bulk action on many workspaces must not start all its requests together.
@@ -115,48 +118,75 @@ export function planTotals(runs: Pick<WaitingRun, "add" | "change" | "destroy">[
   return totals;
 }
 
+const WaitingRuns = graphql(`
+  query WaitingRuns($orgId: String!, $filter: String) {
+    organization(ids: [$orgId]) {
+      edges {
+        node {
+          job(filter: $filter) {
+            edges {
+              node {
+                id
+                planAdd
+                planChange
+                planDestroy
+                workspace {
+                  edges {
+                    node {
+                      id
+                    }
+                  }
+                }
+                policyEvaluation {
+                  edges {
+                    node {
+                      hardMandatoryViolations
+                      softMandatoryViolations
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`);
+
 // The runs of these workspaces that are waiting for someone to approve them.
 export async function findWaitingRuns(orgId: string, workspaceIds: string[]): Promise<WaitingRun[]> {
   if (workspaceIds.length === 0) return [];
   const ids = workspaceIds.map(quoteRsql).join(",");
-  const body = {
-    query: `query ($orgId: String!, $filter: String) {
-      organization(ids: [$orgId]) { edges { node {
-        job(filter: $filter) {
-          edges { node {
-            id
-            planAdd
-            planChange
-            planDestroy
-            workspace { edges { node { id } } }
-            policyEvaluation { edges { node { hardMandatoryViolations softMandatoryViolations } } }
-          } }
-        }
-      } } }
-    }`,
-    variables: { orgId, filter: `status=='waitingApproval';workspace.id=in=(${ids})` },
-  };
-  const result = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
-    dataWrapped: true,
-    contentType: "application/json",
-  });
+  const result = await apiGraphQL(
+    async () => {
+      const data = await auxiliaryGraphqlRequest(WaitingRuns, {
+        orgId,
+        filter: `status=='waitingApproval';workspace.id=in=(${ids})`,
+      });
+      return connectionNodes(connectionNodes(data.organization)[0]?.job);
+    },
+    { requireAuth: true }
+  );
   if (result.isError) throw new Error(result.error?.message ?? "Runs waiting for approval could not be listed");
-  const edges = result.data?.organization?.edges?.[0]?.node?.job?.edges ?? [];
-  return edges
-    .map((edge: any): WaitingRun => {
-      const evaluations = (edge.node.policyEvaluation?.edges ?? []).map((each: any) => each.node);
-      const sum = (key: string) => evaluations.reduce((total: number, each: any) => total + (each?.[key] ?? 0), 0);
-      return {
-        jobId: String(edge.node.id),
-        workspaceId: edge.node.workspace?.edges?.[0]?.node?.id,
-        hardViolations: sum("hardMandatoryViolations"),
-        softViolations: sum("softMandatoryViolations"),
-        add: edge.node.planAdd ?? null,
-        change: edge.node.planChange ?? null,
-        destroy: edge.node.planDestroy ?? null,
-      };
-    })
-    .filter((run: WaitingRun) => Boolean(run.workspaceId));
+  return result.data.flatMap((job): WaitingRun[] => {
+    const workspaceId = connectionNodes(job.workspace)[0]?.id;
+    if (!workspaceId) {
+      return [];
+    }
+    const evaluations = connectionNodes(job.policyEvaluation);
+    return [
+      {
+        jobId: String(job.id ?? ""),
+        workspaceId,
+        hardViolations: evaluations.reduce((total, each) => total + (each.hardMandatoryViolations ?? 0), 0),
+        softViolations: evaluations.reduce((total, each) => total + (each.softMandatoryViolations ?? 0), 0),
+        add: job.planAdd ?? null,
+        change: job.planChange ?? null,
+        destroy: job.planDestroy ?? null,
+      },
+    ];
+  });
 }
 
 export function approveRuns(orgId: string, jobIds: string[]): Promise<BulkOutcome> {

@@ -1,3 +1,5 @@
+import { isOneOf } from "@/modules/utils/typeGuards";
+
 export type ProjectTab = "overview" | "workspaces" | "variables" | "policies" | "teams" | "general";
 
 const STORAGE_KEY = "terrakube-project-landing-tab";
@@ -13,7 +15,7 @@ export const PROJECT_TAB_LABELS: Record<ProjectTab, string> = {
 };
 
 function normalize(value: unknown): ProjectTab | null {
-  return typeof value === "string" && (PROJECT_TABS as string[]).includes(value) ? (value as ProjectTab) : null;
+  return isOneOf(PROJECT_TABS, value) ? value : null;
 }
 
 /** The tab this person chose in their browser, or null when they have not chosen one. */

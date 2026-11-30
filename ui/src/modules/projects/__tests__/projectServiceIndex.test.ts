@@ -1,12 +1,23 @@
-import { apiPost } from "@/modules/api/apiWrapper";
 import projectService, { chipFilter } from "../projectService";
 import { successData } from "@/testUtils/apiResponse";
+import { graphqlBody } from "@/testUtils/graphqlPost";
 
-jest.mock("@/modules/api/apiWrapper", () => ({ apiPost: jest.fn() }));
-jest.mock("@/config/axiosConfig", () => ({ __esModule: true, default: {} }));
+const mockGraphQL = jest.fn<Promise<unknown>, [body: unknown]>();
+jest.mock("@/config/axiosConfig", () => ({
+  __esModule: true,
+  default: {},
+  axiosGraphQLAuxiliary: { post: (_url: string, body: unknown) => mockGraphQL(body).then((data) => ({ data })) },
+}));
+jest.mock("@/config/authConfig", () => ({ mgr: { removeUser: jest.fn() } }));
+jest.mock("@/config/authUser", () => ({ __esModule: true, default: () => ({ access_token: "token" }) }));
 
-const post = apiPost as jest.Mock;
-const sent = () => post.mock.calls[0][1] as { query: string; variables: Record<string, unknown> };
+const sent = () => {
+  const call = mockGraphQL.mock.lastCall;
+  if (call === undefined) {
+    throw new Error("Expected a GraphQL request");
+  }
+  return graphqlBody(call[0]);
+};
 
 describe("chipFilter", () => {
   it("escapes a team name instead of dropping its quote, so the team still matches itself", () => {
@@ -31,9 +42,7 @@ describe("getProjectIndexCounts", () => {
   beforeEach(() => jest.clearAllMocks());
 
   it("sends the filters as variables and reads each total from its alias", async () => {
-    post.mockResolvedValue({
-      isError: false,
-      responseCode: 200,
+    mockGraphQL.mockResolvedValue({
       data: {
         organization: {
           edges: [
@@ -60,7 +69,7 @@ describe("getProjectIndexCounts", () => {
   });
 
   it("asks nothing about My projects when the person is in no team", async () => {
-    post.mockResolvedValue({ isError: false, responseCode: 200, data: { organization: { edges: [{ node: {} }] } } });
+    mockGraphQL.mockResolvedValue({ data: { organization: { edges: [{ node: {} }] } } });
 
     const result = await projectService.getProjectIndexCounts("org", []);
 
@@ -73,9 +82,7 @@ describe("getUnassignedSummary", () => {
   beforeEach(() => jest.clearAllMocks());
 
   it("counts a workspace with no status as never run and reads the last run from one that ran", async () => {
-    post.mockResolvedValue({
-      isError: false,
-      responseCode: 200,
+    mockGraphQL.mockResolvedValue({
       data: {
         organization: {
           edges: [
@@ -104,7 +111,7 @@ describe("listAttentionWorkspaces", () => {
   beforeEach(() => jest.clearAllMocks());
 
   it("quotes the project id", async () => {
-    post.mockResolvedValue({ isError: false, responseCode: 200, data: { organization: { edges: [{ node: {} }] } } });
+    mockGraphQL.mockResolvedValue({ data: { organization: { edges: [{ node: {} }] } } });
 
     await projectService.listAttentionWorkspaces("org", 'p"1');
 
@@ -116,8 +123,6 @@ describe("getDelivery", () => {
   beforeEach(() => jest.clearAllMocks());
 
   const jobsResponse = (count: number) => ({
-    isError: false,
-    responseCode: 200,
     data: {
       organization: {
         edges: [
@@ -140,20 +145,20 @@ describe("getDelivery", () => {
   });
 
   it("marks the count as cut short when Elide returned its limit of rows, and not before", async () => {
-    post.mockResolvedValue(jobsResponse(500));
+    mockGraphQL.mockResolvedValue(jobsResponse(500));
     const capped = await projectService.getDelivery("org", "p1");
     expect(successData(capped)).toMatchObject({ runs: 500, partial: true });
 
-    post.mockResolvedValue(jobsResponse(499));
+    mockGraphQL.mockResolvedValue(jobsResponse(499));
     const exact = await projectService.getDelivery("org", "p1");
     expect(successData(exact)).toMatchObject({ runs: 499, partial: false });
   });
 
   it("quotes the project id", async () => {
-    post.mockResolvedValue(jobsResponse(0));
+    mockGraphQL.mockResolvedValue(jobsResponse(0));
 
     await projectService.getDelivery("org", 'p"1');
 
-    expect(post.mock.calls[0][1].variables.filter).toContain(`workspace.project.id=="p\\"1"`);
+    expect(sent().variables.filter).toContain(`workspace.project.id=="p\\"1"`);
   });
 });

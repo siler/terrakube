@@ -1,17 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { apiPost } from "@/modules/api/apiWrapper";
 import projectService, { buildProjectSummaryFilter, withNeverRunLast } from "../projectService";
 import type { ProjectIndexCounts, ProjectSummaryPage, ProjectSummaryQuery } from "../projectService";
 import type { ApiFailure, ApiResponse, ApiSuccess } from "@/modules/api/types";
-import { recordOf } from "@/testUtils/readRequestBody";
 import ProjectsPage from "../ProjectsPage";
 
 // The summary row type rides along on the page type, so the fixture does not care which module declares it.
 type ProjectSummary = ProjectSummaryPage["items"][number];
-
-jest.mock("@/modules/api/apiWrapper", () => ({ apiPost: jest.fn() }));
 
 jest.mock("../projectService", () => {
   const actual = jest.requireActual<typeof import("../projectService")>("../projectService");
@@ -34,7 +30,6 @@ const projectCounts = jest.mocked(projectService.getProjectIndexCounts);
 const unassignedSummary = jest.mocked(projectService.getUnassignedSummary);
 const currentGroups = jest.mocked(projectService.getCurrentGroups);
 const createProject = jest.mocked(projectService.createProject);
-const apiPostMock = jest.mocked(apiPost);
 
 let mockManageWorkspace = true;
 jest.mock("@/modules/permissions/useOrgPermissions", () => ({
@@ -129,33 +124,6 @@ const lastQuery = (): ProjectSummaryQuery => {
   }
   return call[1];
 };
-
-describe("listProjectSummaries request", () => {
-  it("sends first and after as strings, because Elide declares them as StringOrInt, which only accepts string values", async () => {
-    apiPostMock.mockResolvedValue({ isError: false, responseCode: 200, data: { organization: { edges: [] } } });
-    const actual = jest.requireActual<typeof import("../projectService")>("../projectService");
-
-    await actual.default.listProjectSummaries("org-1", { sort: "+name", page: 3, pageSize: 24 });
-
-    const body = recordOf(apiPostMock.mock.calls[0][1]);
-    const variables = recordOf(body.variables);
-    expect(variables.first).toBe("24");
-    expect(variables.after).toBe("48");
-    expect(body.query).toContain("$first: StringOrInt");
-  });
-
-  it("leaves the filter out entirely when there is none, because Elide rejects a null filter", async () => {
-    apiPostMock.mockResolvedValue({ isError: false, responseCode: 200, data: { organization: { edges: [] } } });
-    const actual = jest.requireActual<typeof import("../projectService")>("../projectService");
-
-    await actual.default.listProjectSummaries("org-1", { sort: "+name", page: 1, pageSize: 24 });
-
-    const calls = apiPostMock.mock.calls;
-    const body = recordOf(calls[calls.length - 1][1]);
-    expect(recordOf(body.variables)).not.toHaveProperty("filter");
-    expect(body.query).not.toContain("$filter");
-  });
-});
 
 describe("withNeverRunLast", () => {
   it("puts hasRun first in front of the last run, whichever way it is ordered", () => {

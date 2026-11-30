@@ -1,3 +1,4 @@
+import { isOneOf } from "@/modules/utils/typeGuards";
 import { ProjectTab } from "./projectLandingTab";
 
 export type ProjectSection = "overview" | "workspaces" | "policies" | "teams" | "variables" | "settings";
@@ -5,7 +6,7 @@ export type ProjectSection = "overview" | "workspaces" | "policies" | "teams" | 
 const SECTIONS: ProjectSection[] = ["overview", "workspaces", "policies", "teams", "variables", "settings"];
 
 export function sectionFromParam(param?: string): ProjectSection {
-  return SECTIONS.includes(param as ProjectSection) ? (param as ProjectSection) : "overview";
+  return isOneOf(SECTIONS, param) ? param : "overview";
 }
 
 export function projectPath(orgid: string, projectId: string, section: ProjectSection = "overview"): string {
