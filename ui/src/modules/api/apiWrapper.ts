@@ -153,10 +153,20 @@ async function requestWrapper<T>(
   }
 }
 
-/** Runs a typed GraphQL read as an {@link ApiResponse}, reporting failures the way {@link apiPost} does. */
-export async function apiGraphQL<T>(read: () => Promise<T>): Promise<ApiResponse<T>> {
+/**
+ * Runs a typed GraphQL read as an {@link ApiResponse}, reporting failures the way {@link apiPost} does. With
+ * `requireAuth`, like apiPost, nothing is read without a token.
+ */
+export async function apiGraphQL<T>(
+  read: () => Promise<T>,
+  options: Pick<RequestOptions, "requireAuth"> = {}
+): Promise<ApiResponse<T>> {
   // The GraphQL client attaches the token itself.
-  return await requestWrapper(false, async () => ({ isError: false, data: await read(), responseCode: 200 }));
+  return await requestWrapper(options.requireAuth ?? false, async () => ({
+    isError: false,
+    data: await read(),
+    responseCode: 200,
+  }));
 }
 
 /** Reads a response body into the caller's type, throwing {@link ResponseShapeError} when it does not fit. */

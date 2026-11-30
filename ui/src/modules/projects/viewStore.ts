@@ -1,3 +1,5 @@
+import { isRecord } from "@/modules/utils/typeGuards";
+
 export type SavedView = { name: string; query: string };
 
 export const MAX_SAVED_VIEWS = 12;
@@ -17,12 +19,16 @@ export function viewQuery(params: URLSearchParams): string {
   return out.toString();
 }
 
+const isSavedView = (item: unknown): item is SavedView =>
+  isRecord(item) && typeof item.name === "string" && typeof item.query === "string";
+
 export function loadViews(orgid: string): SavedView[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(storageKey(orgid)) ?? "[]");
+    const parsed: unknown = JSON.parse(localStorage.getItem(storageKey(orgid)) ?? "[]");
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((item) => item && typeof item.name === "string" && typeof item.query === "string")
+    const items: unknown[] = parsed;
+    return items
+      .filter(isSavedView)
       .slice(0, MAX_SAVED_VIEWS)
       .map((item) => ({ name: item.name, query: viewQuery(new URLSearchParams(item.query)) }));
   } catch {

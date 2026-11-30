@@ -1,8 +1,86 @@
 import axiosInstance from "@/config/axiosConfig";
-import { apiPost } from "@/modules/api/apiWrapper";
+import { api, fields } from "@/domain/generated/apiPaths";
+import { graphql } from "@/domain/generated/graphql";
+import { apiGraphQL } from "@/modules/api/apiWrapper";
+import { auxiliaryGraphqlRequest, connectionNodes } from "@/modules/api/graphqlRequest";
+import { field, isNumber, record } from "@/modules/api/parseBody";
 import { ApiResponse } from "@/modules/api/types";
 import { isPlanOnlyTemplate } from "@/domain/Jobs/planOnlyTemplate";
 import quoteRsql from "@/modules/workspaces/utils/quoteRsql";
+
+const ProjectCollections = graphql(`
+  query ProjectCollections($orgId: String!, $filter: String) {
+    organization(ids: [$orgId]) {
+      edges {
+        node {
+          collection {
+            edges {
+              node {
+                id
+                name
+                description
+                priority
+                item(first: "1", after: "0") {
+                  pageInfo {
+                    totalRecords
+                  }
+                }
+                reference(filter: $filter) {
+                  edges {
+                    node {
+                      id
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`);
+
+const ProjectPolicySets = graphql(`
+  query ProjectPolicySets($orgId: String!) {
+    organization(ids: [$orgId]) {
+      edges {
+        node {
+          policySet {
+            edges {
+              node {
+                id
+                name
+                description
+                enforcementLevel
+                global
+                attachments {
+                  edges {
+                    node {
+                      project {
+                        edges {
+                          node {
+                            id
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`);
+
+const PROJECT_TAG_FIELDS = fields.project_tag("tagId", "value");
+
+const TAG_NAME_FIELDS = fields.tag("name");
+
+const TEMPLATE_FIELDS = fields.template("name", "tcl");
 
 export type ProjectCollection = {
   id: string;
@@ -18,40 +96,23 @@ export async function listCollectionsForProject(
   organizationId: string,
   projectId: string
 ): Promise<ApiResponse<ProjectCollection[]>> {
-  const body = {
-    query: `query ($orgId: String!, $filter: String) {
-      organization(ids: [$orgId]) {
-        edges { node { collection {
-          edges { node {
-            id name description priority
-            item(first: "1", after: "0") { pageInfo { totalRecords } }
-            reference(filter: $filter) { edges { node { id } } }
-          } }
-        } } }
-      }
-    }`,
-    variables: { orgId: organizationId, filter: `scope=='PROJECT';project.id==${quoteRsql(projectId)}` },
-  };
-  const result = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
-    dataWrapped: true,
-    contentType: "application/json",
-  });
-  if (result.isError) {
-    return { isError: true, responseCode: result.responseCode, error: result.error };
-  }
-  const edges = result.data?.organization?.edges?.[0]?.node?.collection?.edges ?? [];
-  return {
-    isError: false,
-    responseCode: result.responseCode,
-    data: edges.map((edge: any) => ({
-      id: edge.node.id,
-      name: edge.node.name,
-      description: edge.node.description ?? undefined,
-      priority: edge.node.priority ?? 0,
-      variableCount: edge.node.item?.pageInfo?.totalRecords ?? 0,
-      referenceId: edge.node.reference?.edges?.[0]?.node?.id,
-    })),
-  };
+  return apiGraphQL(
+    async () => {
+      const data = await auxiliaryGraphqlRequest(ProjectCollections, {
+        orgId: organizationId,
+        filter: `scope=='PROJECT';project.id==${quoteRsql(projectId)}`,
+      });
+      return connectionNodes(connectionNodes(data.organization)[0]?.collection).map((node) => ({
+        id: node.id ?? "",
+        name: node.name ?? "",
+        description: node.description ?? undefined,
+        priority: node.priority ?? 0,
+        variableCount: node.item?.pageInfo?.totalRecords ?? 0,
+        referenceId: connectionNodes(node.reference)[0]?.id ?? undefined,
+      }));
+    },
+    { requireAuth: true }
+  );
 }
 
 export async function attachCollectionToProject(
@@ -85,20 +146,13 @@ export type ProjectDefaultTag = { id: string; tagId: string; value?: string };
 export type OrganizationTag = { id: string; name: string };
 
 export async function listProjectDefaultTags(organizationId: string, projectId: string): Promise<ProjectDefaultTag[]> {
-  const response = await axiosInstance.get(`organization/${organizationId}/project/${projectId}/projectTag`);
-  return (response.data?.data ?? []).map((item: any) => ({
-    id: item.id,
-    tagId: item.attributes?.tagId,
-    value: item.attributes?.value ?? undefined,
-  }));
+  const tags = await api.organization(organizationId).project(projectId).projectTag().select(PROJECT_TAG_FIELDS);
+  return tags.map((tag) => ({ id: tag.id, tagId: tag.tagId, value: tag.value ?? undefined }));
 }
 
 export async function listOrganizationTags(organizationId: string): Promise<OrganizationTag[]> {
-  const response = await axiosInstance.get(`organization/${organizationId}/tag`);
-  return (response.data?.data ?? []).map((item: any) => ({
-    id: item.id,
-    name: item.attributes?.name,
-  }));
+  const tags = await api.organization(organizationId).tag().select(TAG_NAME_FIELDS);
+  return tags.map((tag) => ({ id: tag.id, name: tag.name ?? "" }));
 }
 
 export async function addProjectDefaultTag(
@@ -133,42 +187,25 @@ export async function listProjectPolicySets(
   organizationId: string,
   projectId: string
 ): Promise<ApiResponse<ProjectPolicySet[]>> {
-  const body = {
-    query: `query ($orgId: String!) {
-      organization(ids: [$orgId]) {
-        edges { node { policySet {
-          edges { node {
-            id name description enforcementLevel global
-            attachments { edges { node { project { edges { node { id } } } } } }
-          } }
-        } } }
-      }
-    }`,
-    variables: { orgId: organizationId },
-  };
-  const result = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
-    dataWrapped: true,
-    contentType: "application/json",
-  });
-  if (result.isError) {
-    return { isError: true, responseCode: result.responseCode, error: result.error };
-  }
-  const edges = result.data?.organization?.edges?.[0]?.node?.policySet?.edges ?? [];
-  const sets: ProjectPolicySet[] = edges.map((edge: any) => ({
-    id: edge.node.id,
-    name: edge.node.name,
-    description: edge.node.description ?? undefined,
-    enforcementLevel: edge.node.enforcementLevel,
-    global: !!edge.node.global,
-    attachedToProject: (edge.node.attachments?.edges ?? []).some((attachment: any) =>
-      (attachment.node?.project?.edges ?? []).some((project: any) => project.node?.id === projectId)
-    ),
-  }));
-  return {
-    isError: false,
-    responseCode: result.responseCode,
-    data: sets.filter((set) => set.global || set.attachedToProject),
-  };
+  return apiGraphQL(
+    async () => {
+      const data = await auxiliaryGraphqlRequest(ProjectPolicySets, { orgId: organizationId });
+      const sets: ProjectPolicySet[] = connectionNodes(connectionNodes(data.organization)[0]?.policySet).map(
+        (node) => ({
+          id: node.id ?? "",
+          name: node.name ?? "",
+          description: node.description ?? undefined,
+          enforcementLevel: node.enforcementLevel ?? "",
+          global: !!node.global,
+          attachedToProject: connectionNodes(node.attachments).some((attachment) =>
+            connectionNodes(attachment.project).some((project) => project.id === projectId)
+          ),
+        })
+      );
+      return sets.filter((set) => set.global || set.attachedToProject);
+    },
+    { requireAuth: true }
+  );
 }
 
 export type ApplyDefaultTagsResult = { workspaces: number; workspacesChanged: number; tagsAdded: number };
@@ -182,18 +219,23 @@ export async function applyProjectDefaultTags(
   const url = `${
     new URL(window._env_.REACT_APP_TERRAKUBE_API_URL).origin
   }/access-token/v1/projects/organization/${organizationId}/project/${projectId}/default-tags/apply`;
-  const response = await axiosInstance.post(url, null, { params: { dryRun } });
-  return response.data;
+  const response = await axiosInstance.post<unknown>(url, null, { params: { dryRun } });
+  const body = record(response.data, "the default tag counts");
+  return {
+    workspaces: field(body.workspaces, isNumber, "workspace count"),
+    workspacesChanged: field(body.workspacesChanged, isNumber, "changed workspace count"),
+    tagsAdded: field(body.tagsAdded, isNumber, "added tag count"),
+  };
 }
 
 export type OrganizationTemplate = { id: string; name: string; planOnly: boolean };
 
 export async function listOrganizationTemplates(organizationId: string): Promise<OrganizationTemplate[]> {
-  const response = await axiosInstance.get(`organization/${organizationId}/template`);
+  const templates = await api.organization(organizationId).template().select(TEMPLATE_FIELDS);
   // The template body is base64, which isPlanOnlyTemplate decodes. Only templates that just plan are offered.
-  return (response.data?.data ?? []).map((item: any) => ({
-    id: item.id,
-    name: item.attributes?.name,
-    planOnly: isPlanOnlyTemplate(item.attributes?.tcl),
+  return templates.map((template) => ({
+    id: template.id,
+    name: template.name ?? "",
+    planOnly: isPlanOnlyTemplate(template.tcl ?? undefined),
   }));
 }

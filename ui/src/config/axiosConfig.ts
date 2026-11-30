@@ -61,6 +61,15 @@ export const axiosAuxiliary = axios.create({
   withCredentials: sendCookiesWithRequests,
 });
 
+/**
+ * {@link axiosGraphQL} with {@link axiosAuxiliary}'s failure handling: for GraphQL reads whose caller reports a
+ * failure itself, so it never activates or clears the application-wide backend-error screen.
+ */
+export const axiosGraphQLAuxiliary = axios.create({
+  baseURL: graphqlUrl(),
+  withCredentials: sendCookiesWithRequests,
+});
+
 // Shared request interceptor that attaches the Bearer token
 function attachAuthToken(config: InternalAxiosRequestConfig) {
   const user = getUserFromStorage();
@@ -77,6 +86,7 @@ axiosInstance.interceptors.request.use(attachAuthToken, rejectError);
 axiosGraphQL.interceptors.request.use(attachAuthToken, rejectError);
 axiosRegistry.interceptors.request.use(attachAuthToken, rejectError);
 axiosAuxiliary.interceptors.request.use(attachAuthToken, rejectError);
+axiosGraphQLAuxiliary.interceptors.request.use(attachAuthToken, rejectError);
 
 // Shared response interceptor that enriches 403 errors with a clear message
 function handleResponseSuccess(response: AxiosResponse) {
@@ -124,6 +134,7 @@ axiosInstance.interceptors.response.use(handleResponseSuccess, handleResponseErr
 axiosGraphQL.interceptors.response.use(handleResponseSuccess, handleResponseError);
 axiosRegistry.interceptors.response.use(handleResponseSuccess, handleResponseError);
 axiosAuxiliary.interceptors.response.use((response) => response, handleAuxiliaryResponseError);
+axiosGraphQLAuxiliary.interceptors.response.use((response) => response, handleAuxiliaryResponseError);
 
 const UNEXPECTED_ERROR = "An unexpected error occurred.";
 

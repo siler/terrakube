@@ -1,17 +1,30 @@
-import { apiPost } from "@/modules/api/apiWrapper";
+import { Kind, parse, visit, type ASTNode } from "graphql";
 import projectService from "../projectService";
 import { successData } from "@/testUtils/apiResponse";
+import { graphqlBody } from "@/testUtils/graphqlPost";
 
-jest.mock("@/modules/api/apiWrapper", () => ({ apiPost: jest.fn() }));
+const mockGraphQL = jest.fn<Promise<unknown>, [body: unknown]>();
+jest.mock("@/config/axiosConfig", () => ({
+  __esModule: true,
+  default: {},
+  axiosGraphQLAuxiliary: { post: (_url: string, body: unknown) => mockGraphQL(body).then((data) => ({ data })) },
+}));
+jest.mock("@/config/authConfig", () => ({ mgr: { removeUser: jest.fn() } }));
+jest.mock("@/config/authUser", () => ({ __esModule: true, default: () => ({ access_token: "token" }) }));
 
-const post = apiPost as jest.Mock;
+const sent = () => {
+  const call = mockGraphQL.mock.lastCall;
+  if (call === undefined) {
+    throw new Error("Expected a GraphQL request");
+  }
+  return graphqlBody(call[0]);
+};
 
 const edges = (...nodes: unknown[]) => ({ edges: nodes.map((node) => ({ node })) });
 const entry = (key: string, extra = {}) => ({ id: key, key, category: "ENV", sensitive: false, hcl: false, ...extra });
 
 function answer() {
   return {
-    isError: false,
     data: {
       organization: {
         edges: [
@@ -53,22 +66,69 @@ function answer() {
   };
 }
 
+const FAILED = { isError: true, responseCode: 200, error: { status: "GraphQL request failed", message: "boom" } };
+
+const isAliasedField = (node: ASTNode | readonly ASTNode[]): boolean =>
+  !Array.isArray(node) && "kind" in node && node.kind === Kind.FIELD && node.alias !== undefined;
+
+/** Each aliased field of the query: the field it reads, its filter, and whether anything below it asks for a value. */
+const aliasedSelections = (query: string) => {
+  const found = new Map<string, { field: string; filter?: string; value: boolean }>();
+  visit(parse(query), {
+    Field(node) {
+      if (node.alias === undefined) {
+        return;
+      }
+      const filter = node.arguments?.find((argument) => argument.name.value === "filter")?.value;
+      let value = false;
+      visit(node, {
+        Field(inner) {
+          value ||= inner.name.value === "value";
+        },
+      });
+      found.set(node.alias.value, {
+        field: node.name.value,
+        filter: filter?.kind === Kind.STRING ? filter.value : undefined,
+        value,
+      });
+    },
+  });
+  return found;
+};
+
+/** True when some `value` field is not under a selection aliased as plain rows. */
+const valueOutsidePlain = (query: string) => {
+  let outside = false;
+  visit(parse(query), {
+    Field(node, _key, _parent, _path, ancestors) {
+      if (node.name.value !== "value") {
+        return;
+      }
+      const plain = ancestors.some(
+        (ancestor) =>
+          isAliasedField(ancestor) && "alias" in ancestor && ancestor.alias?.value.endsWith("Plain") === true
+      );
+      outside ||= !plain;
+    },
+  });
+  return outside;
+};
+
 describe("getWorkspaceVariableData", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    post.mockResolvedValue(answer());
+    mockGraphQL.mockResolvedValue(answer());
   });
 
   it("never asks for the value of a sensitive variable, because the API denies it and fails the response", async () => {
     await projectService.getWorkspaceVariableData("org", "ws-1");
 
-    const query: string = post.mock.calls[0][1].query;
+    const selections = aliasedSelections(sent().query);
     for (const name of ["globalvar", "item", "variable"]) {
-      expect(query).toContain(
-        `${name}Hidden: ${name}(filter: "sensitive==true") { edges { node { id key category sensitive hcl } } }`
-      );
-      expect(query).toContain(`${name}Plain: ${name}(filter: "sensitive==false")`);
+      expect(selections.get(`${name}Hidden`)).toEqual({ field: name, filter: "sensitive==true", value: false });
+      expect(selections.get(`${name}Plain`)).toEqual({ field: name, filter: "sensitive==false", value: true });
     }
+    expect(valueOutsidePlain(sent().query)).toBe(false);
   });
 
   it("merges plain and hidden rows, with the sensitive ones carrying no value", async () => {
@@ -99,11 +159,19 @@ describe("getWorkspaceVariableData", () => {
     ).toEqual(["DB_PASSWORD", "LOG_LEVEL"]);
   });
 
-  it("reports a failed request instead of an empty workspace", async () => {
-    post.mockResolvedValue({ isError: true, error: { message: "boom" } });
+  it("returns the old error shape when the GraphQL request fails", async () => {
+    mockGraphQL.mockResolvedValue({ errors: [{ message: "boom" }] });
 
     const response = await projectService.getWorkspaceVariableData("org", "ws-1");
 
-    expect(response.isError).toBe(true);
+    expect(response).toEqual(FAILED);
+  });
+
+  it("fails rather than reading partial data next to errors", async () => {
+    mockGraphQL.mockResolvedValue({ ...answer(), errors: [{ message: "boom" }] });
+
+    const response = await projectService.getWorkspaceVariableData("org", "ws-1");
+
+    expect(response).toEqual(FAILED);
   });
 });

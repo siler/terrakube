@@ -1,3 +1,4 @@
+import type { InternalAxiosRequestConfig } from "axios";
 import { mgr } from "../authConfig";
 import { getBackendError, setBackendError } from "@/modules/api/backendStatus";
 import {
@@ -143,6 +144,54 @@ describe("axiosAuxiliary client", () => {
 
     await axiosAuxiliary.get("/context/v1/1", { auxClass: "context" });
 
+    expect(getBackendError()).toBe(503);
+  });
+});
+
+describe("axiosGraphQLAuxiliary client", () => {
+  beforeEach(() => {
+    mockRemoveUser.mockClear();
+    setBackendError(null);
+    resetRequestMetrics();
+  });
+
+  it.each([404, 429, 500, 502, 503, 504])(
+    "keeps a %s failure local - no global backend-error activation",
+    async (status) => {
+      const { axiosGraphQLAuxiliary } = await import("../axiosConfig");
+      axiosGraphQLAuxiliary.defaults.adapter = rejectWith(status);
+
+      await expect(axiosGraphQLAuxiliary.post("", { query: "{ __typename }" })).rejects.toBeTruthy();
+
+      expect(getBackendError()).toBeNull();
+      expect(getGlobalBackendErrorActivations()).toEqual({});
+      expect(getAuxiliaryRequestFailureCounts()).toEqual({ [`auxiliary:${status}`]: 1 });
+    }
+  );
+
+  it("still signs the user out on a 401", async () => {
+    const { axiosGraphQLAuxiliary } = await import("../axiosConfig");
+    axiosGraphQLAuxiliary.defaults.adapter = rejectWith(401);
+
+    await expect(axiosGraphQLAuxiliary.post("", { query: "{ __typename }" })).rejects.toBeTruthy();
+
+    expect(mockRemoveUser).toHaveBeenCalledTimes(1);
+    expect(getBackendError()).toBeNull();
+  });
+
+  it("posts to the GraphQL endpoint with the token, and a success does not clear a genuine global outage", async () => {
+    const { axiosGraphQLAuxiliary } = await import("../axiosConfig");
+    setBackendError(503);
+    const adapter = jest.fn((config: InternalAxiosRequestConfig) =>
+      Promise.resolve({ data: {}, status: 200, statusText: "OK", headers: {}, config })
+    );
+    axiosGraphQLAuxiliary.defaults.adapter = adapter;
+
+    await axiosGraphQLAuxiliary.post("", { query: "{ __typename }" });
+
+    const config = adapter.mock.lastCall?.[0];
+    expect(config?.baseURL).toMatch(/\/graphql\/api\/v1$/);
+    expect(config?.headers.Authorization).toBe("Bearer token");
     expect(getBackendError()).toBe(503);
   });
 });

@@ -1,5 +1,7 @@
 import axiosInstance from "@/config/axiosConfig";
-import { apiPost } from "@/modules/api/apiWrapper";
+import { graphql } from "@/domain/generated/graphql";
+import { apiGraphQL } from "@/modules/api/apiWrapper";
+import { auxiliaryGraphqlRequest, connectionNodes } from "@/modules/api/graphqlRequest";
 import { getProjectSummary } from "./projectSummaryService";
 import { listCollectionsForProject, listProjectDefaultTags } from "./projectConfigService";
 
@@ -14,50 +16,97 @@ export type DeletePreflight = {
   failed: ("policy sets" | "variable collections")[];
 };
 
+const ProjectPolicyLinks = graphql(`
+  query ProjectPolicyLinks($orgId: String!) {
+    organization(ids: [$orgId]) {
+      edges {
+        node {
+          policySet {
+            edges {
+              node {
+                id
+                attachments {
+                  edges {
+                    node {
+                      id
+                      project {
+                        edges {
+                          node {
+                            id
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                exemptions {
+                  edges {
+                    node {
+                      id
+                      project {
+                        edges {
+                          node {
+                            id
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`);
+
 // Everything that points at the project besides its workspaces, so the dialog can say what the delete removes.
 export async function getDeletePreflight(organizationId: string, projectId: string): Promise<DeletePreflight> {
-  const body = {
-    query: `query ($orgId: String!) {
-      organization(ids: [$orgId]) { edges { node { policySet { edges { node {
-        id
-        attachments { edges { node { id project { edges { node { id } } } } } }
-        exemptions { edges { node { id project { edges { node { id } } } } } }
-      } } } } } }
-    }`,
-    variables: { orgId: organizationId },
-  };
   const [policies, access, collections, tags] = await Promise.all([
-    apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
-      dataWrapped: true,
-      contentType: "application/json",
-    }),
+    apiGraphQL(
+      async () => {
+        const data = await auxiliaryGraphqlRequest(ProjectPolicyLinks, { orgId: organizationId });
+        return connectionNodes(connectionNodes(data.organization)[0]?.policySet);
+      },
+      { requireAuth: true }
+    ),
     getProjectSummary(organizationId, projectId),
     listCollectionsForProject(organizationId, projectId),
     listProjectDefaultTags(organizationId, projectId).catch(() => []),
   ]);
   const attachments: DeletePreflight["attachments"] = [];
   const exemptions: DeletePreflight["exemptions"] = [];
-  const sets = policies.isError ? [] : (policies.data?.organization?.edges?.[0]?.node?.policySet?.edges ?? []);
-  const onProject = (node: any) => (node?.project?.edges ?? []).some((edge: any) => edge.node?.id === projectId);
-  sets.forEach((set: any) => {
-    (set.node.attachments?.edges ?? []).forEach((edge: any) => {
-      if (onProject(edge.node)) attachments.push({ id: edge.node.id, policySetId: set.node.id });
+  const onProject = (projects: { id?: string | null }[]) => projects.some((project) => project.id === projectId);
+  (policies.isError ? [] : policies.data).forEach((set) => {
+    const policySetId = set.id ?? "";
+    connectionNodes(set.attachments).forEach((attachment) => {
+      if (onProject(connectionNodes(attachment.project))) {
+        attachments.push({ id: attachment.id ?? "", policySetId });
+      }
     });
-    (set.node.exemptions?.edges ?? []).forEach((edge: any) => {
-      if (onProject(edge.node)) exemptions.push({ id: edge.node.id, policySetId: set.node.id });
+    connectionNodes(set.exemptions).forEach((exemption) => {
+      if (onProject(connectionNodes(exemption.project))) {
+        exemptions.push({ id: exemption.id ?? "", policySetId });
+      }
     });
   });
   const failed: DeletePreflight["failed"] = [];
-  if (policies.isError) failed.push("policy sets");
-  if (collections.isError) failed.push("variable collections");
+  if (policies.isError) {
+    failed.push("policy sets");
+  }
+  if (collections.isError) {
+    failed.push("variable collections");
+  }
   return {
     failed,
     teamCount: access.isError ? null : (access.data?.teamCount ?? null),
     attachments,
     exemptions,
-    collections: (collections.isError ? [] : collections.data)
-      .filter((item) => item.referenceId)
-      .map((item) => ({ id: item.id, name: item.name, referenceId: item.referenceId as string })),
+    collections: (collections.isError ? [] : collections.data).flatMap(({ id, name, referenceId }) =>
+      referenceId ? [{ id, name, referenceId }] : []
+    ),
     defaultTagCount: tags.length,
   };
 }

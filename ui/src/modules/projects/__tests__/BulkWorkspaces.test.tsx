@@ -1,10 +1,8 @@
 import { Modal } from "antd";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { axiosAuxiliary } from "@/config/axiosConfig";
-import { apiPost } from "@/modules/api/apiWrapper";
 import workspaceService from "@/modules/workspaces/workspaceService";
 import type { WorkspaceListItem } from "@/modules/workspaces/workspaceService";
-import projectService from "../projectService";
+import projectService, { type ProjectSummaryModel } from "../projectService";
 import BulkWorkspaceBar from "../BulkWorkspaceBar";
 import {
   addTagToWorkspaces,
@@ -16,17 +14,27 @@ import {
   setWorkspacesLocked,
 } from "../bulkWorkspaceActions";
 import { workspaceListItem } from "@/testUtils/workspaceListItem";
+import { graphqlBody } from "@/testUtils/graphqlPost";
+import { recordOf, requestData } from "@/testUtils/readRequestBody";
 
+const mockGraphQL = jest.fn<Promise<unknown>, [body: unknown]>();
+const mockAuxiliaryPost = jest.fn<Promise<unknown>, [url: string, body?: unknown, config?: unknown]>();
+const mockAuxiliaryPatch = jest.fn<Promise<unknown>, [url: string, body?: unknown, config?: unknown]>();
 jest.mock("@/config/axiosConfig", () => ({
   __esModule: true,
   default: { post: jest.fn(), patch: jest.fn() },
-  axiosAuxiliary: { post: jest.fn(), patch: jest.fn() },
+  axiosAuxiliary: {
+    post: (...args: Parameters<typeof mockAuxiliaryPost>) => mockAuxiliaryPost(...args),
+    patch: (...args: Parameters<typeof mockAuxiliaryPatch>) => mockAuxiliaryPatch(...args),
+  },
+  axiosGraphQLAuxiliary: { post: (_url: string, body: unknown) => mockGraphQL(body).then((data) => ({ data })) },
 }));
+jest.mock("@/config/authConfig", () => ({ mgr: { removeUser: jest.fn() } }));
+jest.mock("@/config/authUser", () => ({ __esModule: true, default: () => ({ access_token: "token" }) }));
 jest.mock("@/modules/workspaces/workspaceService", () => ({
   __esModule: true,
   default: { assignWorkspaceToProject: jest.fn(), removeWorkspaceFromProject: jest.fn() },
 }));
-jest.mock("@/modules/api/apiWrapper", () => ({ apiPost: jest.fn() }));
 jest.mock("../projectService", () => ({
   __esModule: true,
   default: { listProjectSummaries: jest.fn(), listOrganizationTemplates: jest.fn() },
@@ -36,11 +44,42 @@ jest.mock("../MoveImpact", () => ({
   default: ({ targetName }: { targetName: string }) => <div>impact for {targetName}</div>,
 }));
 
-const assign = workspaceService.assignWorkspaceToProject as jest.Mock;
-const remove = workspaceService.removeWorkspaceFromProject as jest.Mock;
-const post = axiosAuxiliary.post as jest.Mock;
-const patch = axiosAuxiliary.patch as jest.Mock;
-const graphql = apiPost as jest.Mock;
+const assign = jest.mocked(workspaceService.assignWorkspaceToProject);
+const remove = jest.mocked(workspaceService.removeWorkspaceFromProject);
+const post = mockAuxiliaryPost;
+const patch = mockAuxiliaryPatch;
+
+const summaryOf = (id: string, name: string): ProjectSummaryModel => ({
+  id,
+  name,
+  workspaceCount: 0,
+  completedCount: 0,
+  failedCount: 0,
+  runningCount: 0,
+  queuedCount: 0,
+  waitingApprovalCount: 0,
+  neverRunCount: 0,
+  nonCompliantCount: 0,
+  hardViolationCount: 0,
+  softViolationCount: 0,
+  compliantCount: 0,
+  exemptedCount: 0,
+  lockedCount: 0,
+  attentionCount: 0,
+  cliDrivenCount: 0,
+  vcsDrivenCount: 0,
+  noRunStatusCount: 0,
+  queuedJobCount: 0,
+  teamCount: 0,
+});
+
+const sent = () => {
+  const call = mockGraphQL.mock.lastCall;
+  if (call === undefined) {
+    throw new Error("Expected a GraphQL request");
+  }
+  return graphqlBody(call[0]);
+};
 
 const item = (id: string, overrides: Partial<WorkspaceListItem> = {}): WorkspaceListItem =>
   workspaceListItem({
@@ -61,8 +100,38 @@ describe("bulk workspace actions", () => {
     const outcome = await moveWorkspaces("org", ["w1", "w2", "w3"], "p2");
 
     expect(outcome.succeeded).toEqual(["w1", "w3"]);
-    expect(outcome.failed).toEqual([{ id: "w2", reason: expect.stringContaining("permission") }]);
+    const permissionReason: unknown = expect.stringContaining("permission");
+    expect(outcome.failed).toEqual([{ id: "w2", reason: permissionReason }]);
     expect(assign).toHaveBeenCalledWith("org", "w1", "p2");
+  });
+
+  it("explains a failure by the API's detail, then the error's own message", async () => {
+    assign.mockImplementation((_org: string, id: string) => {
+      if (id === "w1") {
+        return Promise.reject({ response: { status: 400, data: { errors: [{ detail: "name taken" }] } } });
+      }
+      if (id === "w2") {
+        return Promise.reject(new Error("socket hang up"));
+      }
+      return Promise.reject({ response: { status: 404 } });
+    });
+
+    const outcome = await moveWorkspaces("org", ["w1", "w2", "w3", "w4"], "p2");
+
+    expect(outcome.failed).toEqual([
+      { id: "w1", reason: "name taken" },
+      { id: "w2", reason: "socket hang up" },
+      { id: "w3", reason: "You do not have permission to change this workspace or project" },
+      { id: "w4", reason: "You do not have permission to change this workspace or project" },
+    ]);
+  });
+
+  it("calls a failure that says nothing an unknown error", async () => {
+    assign.mockRejectedValue({});
+
+    const outcome = await moveWorkspaces("org", ["w1"], "p2");
+
+    expect(outcome.failed).toEqual([{ id: "w1", reason: "Unknown error" }]);
   });
 
   it("never has more than five changes in flight", async () => {
@@ -134,8 +203,8 @@ describe("bulk plan and approve", () => {
   beforeEach(() => jest.clearAllMocks());
 
   it("starts one run per workspace from the template, and a failure on one does not stop the others", async () => {
-    post.mockImplementation((_url: string, body: any) =>
-      body.data.relationships.workspace.data.id === "w2"
+    post.mockImplementation((_url, body) =>
+      recordOf(recordOf(recordOf(requestData(body).relationships).workspace).data).id === "w2"
         ? Promise.reject({ response: { status: 403 } })
         : Promise.resolve({})
     );
@@ -158,11 +227,37 @@ describe("bulk plan and approve", () => {
   });
 
   it("finds the runs that wait for approval on the selected workspaces, without paging arguments", async () => {
-    graphql.mockResolvedValue({
-      isError: false,
+    mockGraphQL.mockResolvedValue({
       data: {
         organization: {
-          edges: [{ node: { job: { edges: [{ node: { id: 7, workspace: { edges: [{ node: { id: "w1" } }] } } }] } } }],
+          edges: [
+            {
+              node: {
+                job: {
+                  edges: [
+                    { node: { id: 7, workspace: { edges: [{ node: { id: "w1" } }] } } },
+                    {
+                      node: {
+                        id: "8",
+                        planAdd: 2,
+                        planChange: 0,
+                        planDestroy: 1,
+                        workspace: { edges: [{ node: { id: "w2" } }] },
+                        policyEvaluation: {
+                          edges: [
+                            { node: { hardMandatoryViolations: 1, softMandatoryViolations: null } },
+                            { node: { hardMandatoryViolations: 2, softMandatoryViolations: 3 } },
+                          ],
+                        },
+                      },
+                    },
+                    // A run whose workspace this reader cannot see is left out.
+                    { node: { id: "9", workspace: { edges: [] } } },
+                  ],
+                },
+              },
+            },
+          ],
         },
       },
     });
@@ -171,20 +266,27 @@ describe("bulk plan and approve", () => {
 
     expect(runs).toEqual([
       { jobId: "7", workspaceId: "w1", hardViolations: 0, softViolations: 0, add: null, change: null, destroy: null },
+      { jobId: "8", workspaceId: "w2", hardViolations: 3, softViolations: 3, add: 2, change: 0, destroy: 1 },
     ]);
-    expect(graphql.mock.calls[0][1].query).toContain("policyEvaluation");
-    expect(graphql.mock.calls[0][1].query).toContain("planDestroy");
-    const request = graphql.mock.calls[0][1];
+    const request = sent();
+    expect(request.query).toContain("policyEvaluation");
+    expect(request.query).toContain("planDestroy");
     expect(request.variables.filter).toBe(`status=='waitingApproval';workspace.id=in=("w1","w2")`);
     expect(request.query).not.toContain("first:");
   });
 
   it("does not ask the server when nothing is selected, and reports a failed lookup", async () => {
     expect(await findWaitingRuns("org", [])).toEqual([]);
-    expect(graphql).not.toHaveBeenCalled();
+    expect(mockGraphQL).not.toHaveBeenCalled();
 
-    graphql.mockResolvedValue({ isError: true, error: { message: "down" } });
-    await expect(findWaitingRuns("org", ["w1"])).rejects.toThrow("down");
+    mockGraphQL.mockResolvedValue({ errors: [{ message: "down" }] });
+    await expect(findWaitingRuns("org", ["w1"])).rejects.toThrow(/^down$/);
+
+    mockGraphQL.mockResolvedValue({ data: { organization: { edges: [] } }, errors: [{ message: "partial" }] });
+    await expect(findWaitingRuns("org", ["w1"])).rejects.toThrow(/^partial$/);
+
+    mockGraphQL.mockRejectedValue(new Error("network"));
+    await expect(findWaitingRuns("org", ["w1"])).rejects.toThrow(/^Runs waiting for approval could not be listed$/);
   });
 
   it("approves each run by setting its status", async () => {
@@ -221,15 +323,10 @@ describe("BulkWorkspaceBar", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    (projectService.listProjectSummaries as jest.Mock).mockResolvedValue({
+    jest.mocked(projectService.listProjectSummaries).mockResolvedValue({
       isError: false,
-      data: {
-        items: [
-          { id: "p1", name: "This project" },
-          { id: "p2", name: "Other project" },
-        ],
-        totalRecords: 2,
-      },
+      responseCode: 200,
+      data: { items: [summaryOf("p1", "This project"), summaryOf("p2", "Other project")], totalRecords: 2 },
     });
   });
 
@@ -276,7 +373,10 @@ describe("BulkWorkspaceBar", () => {
     expect(patch).not.toHaveBeenCalled();
 
     const confirm = screen.getAllByRole("button", { name: "Lock" }).find((button) => button.closest(".ant-popover"));
-    fireEvent.click(confirm!);
+    if (!confirm) {
+      throw new Error("Expected the Lock confirmation button");
+    }
+    fireEvent.click(confirm);
 
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(patch).toHaveBeenCalledTimes(2);
@@ -301,7 +401,7 @@ describe("BulkWorkspaceBar", () => {
   });
 
   it("starts a run on every selected workspace once a template is chosen", async () => {
-    (projectService.listOrganizationTemplates as jest.Mock).mockResolvedValue([
+    jest.mocked(projectService.listOrganizationTemplates).mockResolvedValue([
       { id: "tpl-plan", name: "Plan only", planOnly: true },
       { id: "tpl-apply", name: "Plan and apply", planOnly: false },
     ]);
@@ -325,17 +425,16 @@ describe("BulkWorkspaceBar", () => {
   });
 
   it("only offers Approve when a selected workspace is waiting for approval", () => {
-    const { unmount } = renderBar([item("w1", { lastStatus: "completed" as never })]);
+    const { unmount } = renderBar([item("w1", { lastStatus: "completed" })]);
     expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
     unmount();
 
-    renderBar([item("w1", { lastStatus: "waitingApproval" as never })]);
+    renderBar([item("w1", { lastStatus: "waitingApproval" })]);
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
   });
 
   it("lists the runs that wait and approves them", async () => {
-    graphql.mockResolvedValue({
-      isError: false,
+    mockGraphQL.mockResolvedValue({
       data: {
         organization: {
           edges: [{ node: { job: { edges: [{ node: { id: 7, workspace: { edges: [{ node: { id: "w1" } }] } } }] } } }],
@@ -344,7 +443,7 @@ describe("BulkWorkspaceBar", () => {
     });
     patch.mockResolvedValue({});
     const onDone = jest.fn();
-    renderBar([item("w1", { lastStatus: "waitingApproval" as never })], onDone);
+    renderBar([item("w1", { lastStatus: "waitingApproval" })], onDone);
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect(
@@ -366,8 +465,7 @@ describe("BulkWorkspaceBar", () => {
         },
       },
     });
-    graphql.mockResolvedValue({
-      isError: false,
+    mockGraphQL.mockResolvedValue({
       data: {
         organization: {
           edges: [{ node: { job: { edges: [run(7, "w1", 0, 0), run(8, "w2", 0, 2), run(9, "w3", 1, 0)] } } }],
@@ -378,9 +476,9 @@ describe("BulkWorkspaceBar", () => {
     const onDone = jest.fn();
     renderBar(
       [
-        item("w1", { lastStatus: "waitingApproval" as never }),
-        item("w2", { lastStatus: "waitingApproval" as never }),
-        item("w3", { lastStatus: "waitingApproval" as never }),
+        item("w1", { lastStatus: "waitingApproval" }),
+        item("w2", { lastStatus: "waitingApproval" }),
+        item("w3", { lastStatus: "waitingApproval" }),
       ],
       onDone
     );
@@ -402,8 +500,7 @@ describe("BulkWorkspaceBar", () => {
         workspace: { edges: [{ node: { id: workspace } }] },
       },
     });
-    graphql.mockResolvedValue({
-      isError: false,
+    mockGraphQL.mockResolvedValue({
       data: {
         organization: {
           edges: [
@@ -423,9 +520,9 @@ describe("BulkWorkspaceBar", () => {
       },
     });
     renderBar([
-      item("w1", { lastStatus: "waitingApproval" as never }),
-      item("w2", { lastStatus: "waitingApproval" as never }),
-      item("w3", { lastStatus: "waitingApproval" as never }),
+      item("w1", { lastStatus: "waitingApproval" }),
+      item("w2", { lastStatus: "waitingApproval" }),
+      item("w3", { lastStatus: "waitingApproval" }),
     ]);
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
@@ -441,8 +538,7 @@ describe("BulkWorkspaceBar", () => {
   });
 
   it("says approving will not destroy anything when no run destroys", async () => {
-    graphql.mockResolvedValue({
-      isError: false,
+    mockGraphQL.mockResolvedValue({
       data: {
         organization: {
           edges: [
@@ -467,7 +563,7 @@ describe("BulkWorkspaceBar", () => {
         },
       },
     });
-    renderBar([item("w1", { lastStatus: "waitingApproval" as never })]);
+    renderBar([item("w1", { lastStatus: "waitingApproval" })]);
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
@@ -475,8 +571,7 @@ describe("BulkWorkspaceBar", () => {
   });
 
   it("does not say nothing will be destroyed when a run has no plan summary", async () => {
-    graphql.mockResolvedValue({
-      isError: false,
+    mockGraphQL.mockResolvedValue({
       data: {
         organization: {
           edges: [
@@ -501,7 +596,7 @@ describe("BulkWorkspaceBar", () => {
         },
       },
     });
-    renderBar([item("w1", { lastStatus: "waitingApproval" as never })]);
+    renderBar([item("w1", { lastStatus: "waitingApproval" })]);
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
@@ -510,11 +605,10 @@ describe("BulkWorkspaceBar", () => {
   });
 
   it("says when nothing is waiting, and offers nothing to approve", async () => {
-    graphql.mockResolvedValue({
-      isError: false,
+    mockGraphQL.mockResolvedValue({
       data: { organization: { edges: [{ node: { job: { edges: [] } } }] } },
     });
-    renderBar([item("w1", { lastStatus: "waitingApproval" as never })]);
+    renderBar([item("w1", { lastStatus: "waitingApproval" })]);
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 

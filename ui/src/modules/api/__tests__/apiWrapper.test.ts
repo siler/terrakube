@@ -1,4 +1,5 @@
 import { mgr } from "@/config/authConfig";
+import getUserFromStorage from "@/config/authUser";
 import { apiDelete, apiGet, apiGraphQL, apiPost } from "../apiWrapper";
 import { GraphQLRequestError } from "../graphqlRequest";
 import { ResponseShapeError } from "../responseShapeError";
@@ -187,5 +188,23 @@ describe("apiGraphQL", () => {
 
     expect(result).toEqual(expect.objectContaining({ isError: true, responseCode: 403 }));
     expect(failure(result).error?.status).toBe("Forbidden");
+  });
+
+  it("with requireAuth, does not read without a token and answers as apiPost does", async () => {
+    jest.mocked(getUserFromStorage).mockReturnValueOnce(null);
+    const read = jest.fn(() => Promise.resolve("never"));
+
+    const result = await apiGraphQL(read, { requireAuth: true });
+
+    expect(read).not.toHaveBeenCalled();
+    expect(result).toEqual({ isError: true, responseCode: 404, error: { status: "Unauthorized", statusCode: 401 } });
+  });
+
+  it("with requireAuth and a token, reads as usual", async () => {
+    expect(await apiGraphQL(() => Promise.resolve(1), { requireAuth: true })).toEqual({
+      isError: false,
+      responseCode: 200,
+      data: 1,
+    });
   });
 });

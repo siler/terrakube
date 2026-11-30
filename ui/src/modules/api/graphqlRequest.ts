@@ -1,4 +1,5 @@
-import { axiosGraphQL } from "@/config/axiosConfig";
+import { axiosGraphQL, axiosGraphQLAuxiliary } from "@/config/axiosConfig";
+import type { AxiosInstance } from "axios";
 import { TypedDocumentNode } from "@graphql-typed-document-node/core";
 import { print } from "graphql";
 import { isRecord } from "@/modules/utils/typeGuards";
@@ -14,15 +15,16 @@ export class GraphQLRequestError extends Error {
 type GraphQLResponse<R> = { data?: R | null; errors?: { message: string }[] };
 
 /**
- * Runs a typed GraphQL document through {@link axiosGraphQL}, resolving its `data` and rejecting with a
- * {@link GraphQLRequestError} when the server reports errors.
+ * Runs a typed GraphQL document through `client` ({@link axiosGraphQL} unless given), resolving its `data` and
+ * rejecting with a {@link GraphQLRequestError} when the server reports errors.
  */
 export const graphqlRequest = async <R, V>(
   document: TypedDocumentNode<R, V>,
   variables: V,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  client: AxiosInstance = axiosGraphQL
 ): Promise<R> => {
-  const response = await axiosGraphQL.post<GraphQLResponse<R>>(
+  const response = await client.post<GraphQLResponse<R>>(
     "",
     { query: print(document), variables },
     { headers: { "Content-Type": "application/json" }, signal }
@@ -45,6 +47,13 @@ export const graphqlRequest = async <R, V>(
   }
   return data;
 };
+
+/** {@link graphqlRequest} through {@link axiosGraphQLAuxiliary}, for a caller that reports its own failures. */
+export const auxiliaryGraphqlRequest = <R, V>(
+  document: TypedDocumentNode<R, V>,
+  variables: V,
+  signal?: AbortSignal
+): Promise<R> => graphqlRequest(document, variables, signal, axiosGraphQLAuxiliary);
 
 type Connection<N> = { edges?: ReadonlyArray<{ node?: N | null } | null> | null } | null | undefined;
 

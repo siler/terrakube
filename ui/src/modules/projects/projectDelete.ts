@@ -1,6 +1,7 @@
 import workspaceService from "@/modules/workspaces/workspaceService";
 import projectService, { DeletePreflight } from "./projectService";
 import { removeWorkspacesFromProject } from "./bulkWorkspaceActions";
+import { failureReason, failureStatus } from "./requestFailure";
 
 const PAGE = 100;
 
@@ -41,10 +42,11 @@ export async function deleteProjectWithContents(
     await removeWhatIsAttached(orgid, preflight, progress);
     progress("Deleting the project");
     await projectService.deleteProject(orgid, projectId);
-  } catch (error: any) {
+  } catch (error: unknown) {
     // From here the workspaces are already out of the project, so the person must be told.
-    const reason = error?.response?.data?.errors?.[0]?.detail ?? error?.message ?? "A step failed";
-    const denied = error?.response?.status === 403 || error?.response?.status === 404;
+    const reason = failureReason(error) ?? "A step failed";
+    const status = failureStatus(error);
+    const denied = status === 403 || status === 404;
     // The cause is assigned, not passed to the constructor, because the build's library target has no ErrorOptions.
     throw Object.assign(
       new Error(`${denied ? "You do not have permission for this step" : reason}${movedNote(moved)}`),
