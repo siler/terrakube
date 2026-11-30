@@ -1,25 +1,107 @@
-import { apiPost } from "@/modules/api/apiWrapper";
+import type { TypedDocumentNode } from "@graphql-typed-document-node/core";
+import { graphql } from "@/domain/generated/graphql";
+import { apiGraphQL } from "@/modules/api/apiWrapper";
+import { auxiliaryGraphqlRequest, connectionNodes } from "@/modules/api/graphqlRequest";
 import { isOrgId } from "@/config/orgId";
 import quoteRsql from "@/modules/workspaces/utils/quoteRsql";
 import containsFilter from "@/modules/workspaces/utils/containsFilter";
 
 export type NamedItem = { id: string; name: string };
 
-async function graphql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-  const result = await apiPost<unknown, any>("/graphql/api/v1", { query, variables }, (data) => data, {
-    dataWrapped: true,
-    contentType: "application/json",
-  });
+const OrganizationNames = graphql(`
+  query OrganizationNames {
+    organization {
+      edges {
+        node {
+          id
+          name
+        }
+      }
+    }
+  }
+`);
+
+// project and workspace names are unique within an organization, so one row is the answer.
+const WorkspaceByName = graphql(`
+  query WorkspaceByName($orgId: String!, $filter: String) {
+    organization(ids: [$orgId]) {
+      edges {
+        node {
+          workspace(first: "2", after: "0", filter: $filter) {
+            edges {
+              node {
+                id
+                name
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`);
+
+const ProjectByName = graphql(`
+  query ProjectByName($orgId: String!, $filter: String) {
+    organization(ids: [$orgId]) {
+      edges {
+        node {
+          project(first: "2", after: "0", filter: $filter) {
+            edges {
+              node {
+                id
+                name
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`);
+
+const SearchOrganization = graphql(`
+  query SearchOrganization($orgId: String!, $first: StringOrInt, $filter: String) {
+    organization(ids: [$orgId]) {
+      edges {
+        node {
+          project(first: $first, after: "0", sort: "+name", filter: $filter) {
+            edges {
+              node {
+                id
+                name
+              }
+            }
+          }
+          workspace(first: $first, after: "0", sort: "+name", filter: $filter) {
+            edges {
+              node {
+                id
+                name
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`);
+
+async function read<R, V>(document: TypedDocumentNode<R, V>, variables: V): Promise<R> {
+  const result = await apiGraphQL(() => auxiliaryGraphqlRequest(document, variables), { requireAuth: true });
   if (result.isError) throw new Error(result.error?.message ?? "The request failed");
-  return result.data as T;
+  return result.data;
 }
 
-const nodes = (connection: any): any[] => (connection?.edges ?? []).map((edge: any) => edge.node);
+const named = (node: { id?: string | null; name?: string | null }): NamedItem => ({
+  id: node.id ?? "",
+  name: node.name ?? "",
+});
 
 /** Every organization the caller can see, with just id and name (not the workspace lists the sidebar loads). */
 export async function listOrganizationNames(): Promise<NamedItem[]> {
-  const data = await graphql<any>("{ organization { edges { node { id name } } } }");
-  return nodes(data.organization).map((node) => ({ id: node.id, name: node.name }));
+  const data = await read(OrganizationNames, {});
+  return connectionNodes(data.organization).map(named);
 }
 
 /** An organization by id, or by name: exact first, then ignoring case when that is unambiguous. */
@@ -32,22 +114,19 @@ export async function resolveOrganization(idOrName: string): Promise<NamedItem |
   return loose.length === 1 ? loose[0] : null;
 }
 
-async function findByName(orgId: string, field: "workspace" | "project", name: string): Promise<NamedItem | null> {
-  // project and workspace names are unique within an organization, so one row is the answer.
-  const query =
-    field === "workspace"
-      ? `query ($orgId: String!, $filter: String) { organization(ids: [$orgId]) { edges { node {
-           workspace(first: "2", after: "0", filter: $filter) { edges { node { id name } } } } } } }`
-      : `query ($orgId: String!, $filter: String) { organization(ids: [$orgId]) { edges { node {
-           project(first: "2", after: "0", filter: $filter) { edges { node { id name } } } } } } }`;
+const onlyOne = (found: NamedItem[]): NamedItem | null => (found.length === 1 ? found[0] : null);
+
+export async function findWorkspaceByName(orgId: string, name: string): Promise<NamedItem | null> {
   if (name.includes("*")) return null;
-  const data = await graphql<any>(query, { orgId, filter: `name==${quoteRsql(name)}` });
-  const found = nodes(nodes(data.organization)[0]?.[field]);
-  return found.length === 1 ? { id: found[0].id, name: found[0].name } : null;
+  const data = await read(WorkspaceByName, { orgId, filter: `name==${quoteRsql(name)}` });
+  return onlyOne(connectionNodes(connectionNodes(data.organization)[0]?.workspace).map(named));
 }
 
-export const findWorkspaceByName = (orgId: string, name: string) => findByName(orgId, "workspace", name);
-export const findProjectByName = (orgId: string, name: string) => findByName(orgId, "project", name);
+export async function findProjectByName(orgId: string, name: string): Promise<NamedItem | null> {
+  if (name.includes("*")) return null;
+  const data = await read(ProjectByName, { orgId, filter: `name==${quoteRsql(name)}` });
+  return onlyOne(connectionNodes(connectionNodes(data.organization)[0]?.project).map(named));
+}
 
 export type SearchHits = { projects: NamedItem[]; workspaces: NamedItem[] };
 
@@ -55,37 +134,10 @@ export type SearchHits = { projects: NamedItem[]; workspaces: NamedItem[] };
 export async function searchOrganization(orgId: string, text: string, limit = 6): Promise<SearchHits> {
   const value = containsFilter(text);
   if (!value) return { projects: [], workspaces: [] };
-  const filter = `name=ini=${value}`;
-  const data = await graphql<any>(
-    `
-      query ($orgId: String!, $first: StringOrInt, $filter: String) {
-        organization(ids: [$orgId]) {
-          edges {
-            node {
-              project(first: $first, after: "0", sort: "+name", filter: $filter) {
-                edges {
-                  node {
-                    id
-                    name
-                  }
-                }
-              }
-              workspace(first: $first, after: "0", sort: "+name", filter: $filter) {
-                edges {
-                  node {
-                    id
-                    name
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    `,
-    { orgId, first: String(limit), filter }
-  );
-  const node = nodes(data.organization)[0] ?? {};
-  const pick = (connection: any): NamedItem[] => nodes(connection).map((item) => ({ id: item.id, name: item.name }));
-  return { projects: pick(node.project), workspaces: pick(node.workspace) };
+  const data = await read(SearchOrganization, { orgId, first: String(limit), filter: `name=ini=${value}` });
+  const node = connectionNodes(data.organization)[0];
+  return {
+    projects: connectionNodes(node?.project).map(named),
+    workspaces: connectionNodes(node?.workspace).map(named),
+  };
 }

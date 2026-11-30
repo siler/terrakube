@@ -26,33 +26,33 @@ export default function GoRedirect() {
       return;
     }
     setOutcome({ state: "working" });
-    (async () => {
+    (async (): Promise<Outcome> => {
       try {
         const organization = await resolveOrganization(org);
-        if (!organization) return { state: "missing", what: `the organization "${org}"` } as Outcome;
+        if (!organization) return { state: "missing", what: `the organization "${org}"` };
         if (target.kind === "organization") {
-          return { state: "found", to: goDestination(organization.id, target, {}) } as Outcome;
+          return { state: "found", to: goDestination(organization.id, target, {}) };
         }
         if (target.kind === "project") {
           const project = await findProjectByName(organization.id, target.name);
           return project
-            ? ({ state: "found", to: goDestination(organization.id, target, { projectId: project.id }) } as Outcome)
-            : ({
+            ? { state: "found", to: goDestination(organization.id, target, { projectId: project.id }) }
+            : {
                 state: "missing",
                 what: `the project "${target.name}" in ${organization.name}`,
                 orgId: organization.id,
-              } as Outcome);
+              };
         }
         const workspace = await findWorkspaceByName(organization.id, target.name);
         return workspace
-          ? ({ state: "found", to: goDestination(organization.id, target, { workspaceId: workspace.id }) } as Outcome)
-          : ({
+          ? { state: "found", to: goDestination(organization.id, target, { workspaceId: workspace.id }) }
+          : {
               state: "missing",
               what: `the workspace "${target.name}" in ${organization.name}`,
               orgId: organization.id,
-            } as Outcome);
+            };
       } catch {
-        return { state: "failed" } as Outcome;
+        return { state: "failed" };
       }
     })().then((result) => {
       if (!cancelled) setOutcome(result);

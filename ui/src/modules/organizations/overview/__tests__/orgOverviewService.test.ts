@@ -1,15 +1,46 @@
-import { apiPost } from "@/modules/api/apiWrapper";
+import { Kind, parse, visit } from "graphql";
 import { complianceRate, loadOrgOverview } from "../orgOverviewService";
+import { graphqlBody } from "@/testUtils/graphqlPost";
 
-jest.mock("@/modules/api/apiWrapper");
-const post = apiPost as jest.Mock;
+const mockGraphQL = jest.fn<Promise<unknown>, [body: unknown]>();
+jest.mock("@/config/axiosConfig", () => ({
+  __esModule: true,
+  default: {},
+  axiosGraphQLAuxiliary: { post: (_url: string, body: unknown) => mockGraphQL(body).then((data) => ({ data })) },
+}));
+jest.mock("@/config/authConfig", () => ({ mgr: { removeUser: jest.fn() } }));
+jest.mock("@/config/authUser", () => ({ __esModule: true, default: () => ({ access_token: "token" }) }));
+
+const post = mockGraphQL;
+const sent = () => {
+  const call = post.mock.calls[0];
+  if (call === undefined) {
+    throw new Error("Expected a GraphQL request");
+  }
+  return graphqlBody(call[0]);
+};
+
+/** Each aliased field of the query with its literal arguments, however the query text is laid out. */
+const aliasedFields = (query: string) => {
+  const fields = new Map<string, { name: string; args: Record<string, string> }>();
+  visit(parse(query), {
+    Field(field) {
+      if (!field.alias) return;
+      const args: Record<string, string> = {};
+      (field.arguments ?? []).forEach((arg) => {
+        if (arg.value.kind === Kind.STRING) args[arg.name.value] = arg.value.value;
+      });
+      fields.set(field.alias.value, { name: field.name.value, args });
+    },
+  });
+  return fields;
+};
 
 describe("loadOrgOverview", () => {
   beforeEach(() => jest.resetAllMocks());
 
   it("reads the totals and the last runs, asking for a few of them", async () => {
     post.mockResolvedValue({
-      isError: false,
       data: {
         organization: {
           edges: [
@@ -46,7 +77,7 @@ describe("loadOrgOverview", () => {
 
     const overview = await loadOrgOverview("org-1");
 
-    expect(post.mock.calls[0][1].variables).toEqual({ orgId: "org-1", first: "6" });
+    expect(sent().variables).toEqual({ orgId: "org-1", first: "6" });
     expect(overview.counts).toEqual({
       workspaces: 29,
       status: { completed: 16, failed: 4, waiting: 1, running: 2, never: 6 },
@@ -60,11 +91,11 @@ describe("loadOrgOverview", () => {
   });
 
   it("counts the same statuses as the project health bars, and asks for one row per count", async () => {
-    post.mockResolvedValue({ isError: false, data: { organization: { edges: [{ node: {} }] } } });
+    post.mockResolvedValue({ data: { organization: { edges: [{ node: {} }] } } });
 
     await loadOrgOverview("org-1");
 
-    const query = post.mock.calls[0][1].query as string;
+    const { query } = sent();
     // noChanges is a completed run, and a workspace with no status has never run.
     expect(query).toContain("lastJobStatus=in=('completed','noChanges')");
     expect(query).toContain("lastJobStatus=in=('running','pending','approved','queue')");
@@ -81,15 +112,50 @@ describe("loadOrgOverview", () => {
       "nonCompliant",
       "projects",
     ];
-    aliases.forEach((alias) =>
-      expect(query).toMatch(new RegExp(`${alias}: (workspace|project)\\(first: "1", after: "0"`))
-    );
+    const fields = aliasedFields(query);
+    aliases.forEach((alias) => {
+      expect(fields.get(alias)?.name).toMatch(/^(workspace|project)$/);
+      expect(fields.get(alias)?.args).toMatchObject({ first: "1", after: "0" });
+    });
+  });
+
+  it("leaves out the status, date and project a run does not have, which the status tag shows as none", async () => {
+    post.mockResolvedValue({
+      data: {
+        organization: {
+          edges: [
+            {
+              node: {
+                recent: {
+                  edges: [
+                    { node: { id: "w1", name: "svc-02", lastJobStatus: null, lastJobDate: null, project: null } },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    const overview = await loadOrgOverview("org-1");
+
+    expect(overview.recent).toEqual([{ workspaceId: "w1", name: "svc-02" }]);
   });
 
   it("fails when the request fails, so the page can say so", async () => {
-    post.mockResolvedValue({ isError: true, error: { message: "boom" } });
+    post.mockResolvedValue({ errors: [{ message: "boom" }] });
 
-    await expect(loadOrgOverview("org-1")).rejects.toThrow("boom");
+    await expect(loadOrgOverview("org-1")).rejects.toThrow(/^boom$/);
+  });
+
+  it("fails rather than reading partial data next to errors", async () => {
+    post.mockResolvedValue({
+      data: { organization: { edges: [{ node: { all: { pageInfo: { totalRecords: 3 } } } }] } },
+      errors: [{ message: "boom" }],
+    });
+
+    await expect(loadOrgOverview("org-1")).rejects.toThrow(/^boom$/);
   });
 });
 

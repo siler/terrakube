@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 // The auxiliary client keeps a failure local: the notice is optional, so one failed read must not replace the page
 // with the API error screen, or clear a real outage flag when it succeeds.
 import { axiosAuxiliary } from "@/config/axiosConfig";
+import { isRecord, stringOrUndefined } from "@/modules/utils/typeGuards";
 
 export type ManagedInCode = {
   /** Where the organization is kept in code. Only ever an http or https address. */
@@ -24,6 +25,11 @@ export function safeRepository(value?: string | null): string | undefined {
   }
 }
 
+const attributesOf = (body: unknown): Record<string, unknown> => {
+  const resource = isRecord(body) ? body.data : undefined;
+  return isRecord(resource) && isRecord(resource.attributes) ? resource.attributes : {};
+};
+
 /**
  * Null when the organization is not kept in code. A failed read counts as not managed, because a notice is never worth
  * a block, but it is not remembered: the next screen asks again instead of showing nothing for a minute.
@@ -33,13 +39,13 @@ export async function loadManagedInCode(orgId: string): Promise<ManagedInCode | 
   if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
   let value: ManagedInCode | null = null;
   try {
-    const response = await axiosAuxiliary.get(`organization/${orgId}`, {
+    const response = await axiosAuxiliary.get<unknown>(`organization/${orgId}`, {
       params: { "fields[organization]": "managedInCodeRepository,managedInCodeMode" },
     });
-    const attributes = response.data?.data?.attributes ?? {};
+    const attributes = attributesOf(response.data);
     if (attributes.managedInCodeRepository) {
       value = {
-        repository: safeRepository(attributes.managedInCodeRepository),
+        repository: safeRepository(stringOrUndefined(attributes.managedInCodeRepository)),
         readOnly: attributes.managedInCodeMode === "readonly",
       };
     }

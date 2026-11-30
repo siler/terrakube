@@ -1,4 +1,8 @@
-import { apiPost } from "@/modules/api/apiWrapper";
+import type { TypedDocumentNode } from "@graphql-typed-document-node/core";
+import { graphql } from "@/domain/generated/graphql";
+import type { InboxWorkspaceFragment } from "@/domain/generated/graphql/graphql";
+import { apiGraphQL } from "@/modules/api/apiWrapper";
+import { auxiliaryGraphqlRequest, connectionNodes } from "@/modules/api/graphqlRequest";
 import { mapWithLimit } from "@/modules/utils/mapWithLimit";
 import containsFilter from "@/modules/workspaces/utils/containsFilter";
 import quoteRsql from "@/modules/workspaces/utils/quoteRsql";
@@ -7,8 +11,6 @@ import { InboxCounts, InboxData, InboxItem, InboxKind, KIND_ORDER, emptyCounts, 
 const ROWS_PER_KIND = 10;
 // One request each, so a person in many organizations does not start them all together.
 const MAX_PARALLEL_ORGANIZATIONS = 5;
-
-const WORKSPACE_FIELDS = "id name lastJobDate driftFirstSeen driftJobId project { edges { node { name ownerTeam } } }";
 
 const BASE_FILTERS: Record<InboxKind, string> = {
   waiting: "lastJobStatus=='waitingApproval'",
@@ -26,35 +28,145 @@ const SORTS: Record<InboxKind, string> = {
   policy: "-lastJobDate,+name",
 };
 
+graphql(`
+  fragment InboxWorkspace on Workspace {
+    id
+    name
+    lastJobDate
+    driftFirstSeen
+    driftJobId
+    project {
+      edges {
+        node {
+          name
+          ownerTeam
+        }
+      }
+    }
+  }
+`);
+
 // Every kind is a `workspace` connection of the organization with its own filter. The filters travel as variables,
 // because the owner part holds names a person typed and quoting them inside the query text would mean escaping twice.
-const FILTER_VARIABLES = KIND_ORDER.map((kind) => `$${kind}Filter: String`).join(", ");
-const ROWS = `edges { node { ${WORKSPACE_FIELDS} } } pageInfo { totalRecords }`;
-const COUNT = "pageInfo { totalRecords }";
-
-const kindQuery = (declarations: string, selection: (kind: InboxKind) => string) =>
-  `query ($orgId: String!, ${declarations}${FILTER_VARIABLES}) {
-  organization(ids: [$orgId]) { edges { node { ${KIND_ORDER.map(selection).join(" ")} } } }
-}`;
-
+// The sorts must stay those of SORTS, or the summary and the paged lists would disagree.
 /** The first rows of every kind and their totals: one request for a summary. */
-const SUMMARY_QUERY = kindQuery(
-  "$first: StringOrInt, ",
-  (kind) => `${kind}: workspace(first: $first, after: "0", sort: "${SORTS[kind]}", filter: $${kind}Filter) { ${ROWS} }`
-);
+const InboxSummary = graphql(`
+  query InboxSummary(
+    $orgId: String!
+    $first: StringOrInt
+    $waitingFilter: String
+    $failedFilter: String
+    $driftedFilter: String
+    $policyFilter: String
+  ) {
+    organization(ids: [$orgId]) {
+      edges {
+        node {
+          waiting: workspace(first: $first, after: "0", sort: "+lastJobDate,+name", filter: $waitingFilter) {
+            edges {
+              node {
+                ...InboxWorkspace
+              }
+            }
+            pageInfo {
+              totalRecords
+            }
+          }
+          failed: workspace(first: $first, after: "0", sort: "-lastJobDate,+name", filter: $failedFilter) {
+            edges {
+              node {
+                ...InboxWorkspace
+              }
+            }
+            pageInfo {
+              totalRecords
+            }
+          }
+          drifted: workspace(first: $first, after: "0", sort: "+driftFirstSeen,+name", filter: $driftedFilter) {
+            edges {
+              node {
+                ...InboxWorkspace
+              }
+            }
+            pageInfo {
+              totalRecords
+            }
+          }
+          policy: workspace(first: $first, after: "0", sort: "-lastJobDate,+name", filter: $policyFilter) {
+            edges {
+              node {
+                ...InboxWorkspace
+              }
+            }
+            pageInfo {
+              totalRecords
+            }
+          }
+        }
+      }
+    }
+  }
+`);
 
 /** The totals of every kind and no rows. */
-const COUNTS_QUERY = kindQuery(
-  "",
-  (kind) => `${kind}: workspace(first: "1", after: "0", filter: $${kind}Filter) { ${COUNT} }`
-);
+const InboxCountsQuery = graphql(`
+  query InboxCounts(
+    $orgId: String!
+    $waitingFilter: String
+    $failedFilter: String
+    $driftedFilter: String
+    $policyFilter: String
+  ) {
+    organization(ids: [$orgId]) {
+      edges {
+        node {
+          waiting: workspace(first: "1", after: "0", filter: $waitingFilter) {
+            pageInfo {
+              totalRecords
+            }
+          }
+          failed: workspace(first: "1", after: "0", filter: $failedFilter) {
+            pageInfo {
+              totalRecords
+            }
+          }
+          drifted: workspace(first: "1", after: "0", filter: $driftedFilter) {
+            pageInfo {
+              totalRecords
+            }
+          }
+          policy: workspace(first: "1", after: "0", filter: $policyFilter) {
+            pageInfo {
+              totalRecords
+            }
+          }
+        }
+      }
+    }
+  }
+`);
 
 /** One page of one kind. */
-const PAGE_QUERY = `query ($orgId: String!, $first: StringOrInt, $after: StringOrInt, $sort: String, $filter: String) {
-  organization(ids: [$orgId]) { edges { node {
-    workspace(first: $first, after: $after, sort: $sort, filter: $filter) { ${ROWS} }
-  } } }
-}`;
+const InboxPageQuery = graphql(`
+  query InboxPage($orgId: String!, $first: StringOrInt, $after: StringOrInt, $sort: String, $filter: String) {
+    organization(ids: [$orgId]) {
+      edges {
+        node {
+          workspace(first: $first, after: $after, sort: $sort, filter: $filter) {
+            edges {
+              node {
+                ...InboxWorkspace
+              }
+            }
+            pageInfo {
+              totalRecords
+            }
+          }
+        }
+      }
+    }
+  }
+`);
 
 /** Limits the inbox to the projects owned by these teams. Null means everything the person can see. */
 export type InboxScope = { ownerTeams: string[] } | null;
@@ -72,38 +184,43 @@ function kindFilter(kind: InboxKind, scope: InboxScope, search?: string): string
   return value ? `${filter};name=ini=${value}` : filter;
 }
 
-const kindFilters = (scope: InboxScope, search?: string) =>
-  Object.fromEntries(KIND_ORDER.map((kind) => [`${kind}Filter`, kindFilter(kind, scope, search)]));
+const kindFilters = (scope: InboxScope, search?: string) => ({
+  waitingFilter: kindFilter("waiting", scope, search),
+  failedFilter: kindFilter("failed", scope, search),
+  driftedFilter: kindFilter("drifted", scope, search),
+  policyFilter: kindFilter("policy", scope, search),
+});
+
+type OrganizationNodes<N> = { organization?: { edges?: ReadonlyArray<{ node?: N | null } | null> | null } | null };
 
 /** Runs a query against one organization and returns its node. */
-async function queryOrganization(query: string, variables: Record<string, string>): Promise<any> {
-  const result = await apiPost<unknown, any>("/graphql/api/v1", { query, variables }, (data) => data, {
-    dataWrapped: true,
-    contentType: "application/json",
-  });
+async function queryOrganization<N, V>(document: TypedDocumentNode<OrganizationNodes<N>, V>, variables: V) {
+  const result = await apiGraphQL(() => auxiliaryGraphqlRequest(document, variables), { requireAuth: true });
   if (result.isError) throw new Error(result.error?.message ?? "The request failed");
-  return result.data?.organization?.edges?.[0]?.node ?? {};
+  const [node] = connectionNodes(result.data.organization);
+  return node;
 }
 
 type Org = { id: string; name: string };
 
-function toItem(kind: InboxKind, org: Org, node: any): InboxItem {
+function toItem(kind: InboxKind, org: Org, node: InboxWorkspaceFragment): InboxItem {
+  const project = connectionNodes(node.project)[0];
   return {
     key: `${kind}:${node.id}`,
     kind,
     orgId: org.id,
     orgName: org.name,
-    workspaceId: node.id,
-    name: node.name,
-    projectName: node.project?.edges?.[0]?.node?.name ?? undefined,
-    ownerTeam: node.project?.edges?.[0]?.node?.ownerTeam ?? undefined,
+    workspaceId: node.id ?? "",
+    name: node.name ?? "",
+    projectName: project?.name ?? undefined,
+    ownerTeam: project?.ownerTeam ?? undefined,
     at: (kind === "drifted" ? node.driftFirstSeen : node.lastJobDate) ?? undefined,
     runId: kind === "drifted" && node.driftJobId != null ? String(node.driftJobId) : undefined,
   };
 }
 
 async function loadOrganization(org: Org, scope: InboxScope): Promise<{ items: InboxItem[]; counts: InboxCounts }> {
-  const node = await queryOrganization(SUMMARY_QUERY, {
+  const node = await queryOrganization(InboxSummary, {
     orgId: org.id,
     first: String(ROWS_PER_KIND),
     ...kindFilters(scope),
@@ -111,8 +228,8 @@ async function loadOrganization(org: Org, scope: InboxScope): Promise<{ items: I
   const items: InboxItem[] = [];
   const counts = emptyCounts();
   KIND_ORDER.forEach((kind) => {
-    counts[kind] = node[kind]?.pageInfo?.totalRecords ?? 0;
-    (node[kind]?.edges ?? []).forEach((edge: any) => items.push(toItem(kind, org, edge.node)));
+    counts[kind] = node?.[kind]?.pageInfo?.totalRecords ?? 0;
+    connectionNodes(node?.[kind]).forEach((workspace) => items.push(toItem(kind, org, workspace)));
   });
   return { items, counts };
 }
@@ -132,7 +249,7 @@ export async function loadInbox(organizations: Org[], scope: InboxScope = null):
       return;
     }
     items.push(...outcome.value.items);
-    (Object.keys(counts) as InboxKind[]).forEach((kind) => (counts[kind] += outcome.value.counts[kind]));
+    KIND_ORDER.forEach((kind) => (counts[kind] += outcome.value.counts[kind]));
   });
   const sorted = KIND_ORDER.flatMap((kind) =>
     sortItems(
@@ -162,23 +279,23 @@ export type InboxPage = { items: InboxItem[]; total: number };
 export async function loadInboxPage(org: Org, query: InboxPageQuery): Promise<InboxPage> {
   const { kind, page, pageSize, search, scope = null } = query;
   if (ownsNothing(scope)) return { items: [], total: 0 };
-  const node = await queryOrganization(PAGE_QUERY, {
+  const node = await queryOrganization(InboxPageQuery, {
     orgId: org.id,
     first: String(pageSize),
     after: String((Math.max(1, page) - 1) * pageSize),
     sort: SORTS[kind],
     filter: kindFilter(kind, scope, search),
   });
-  const items = (node.workspace?.edges ?? []).map((edge: any) => toItem(kind, org, edge.node));
-  return { items, total: node.workspace?.pageInfo?.totalRecords ?? items.length };
+  const items = connectionNodes(node?.workspace).map((workspace) => toItem(kind, org, workspace));
+  return { items, total: node?.workspace?.pageInfo?.totalRecords ?? items.length };
 }
 
 /** How many of each kind one organization has, without any rows. */
 export async function loadInboxCounts(org: Org, scope: InboxScope = null, search?: string): Promise<InboxCounts> {
   if (ownsNothing(scope)) return emptyCounts();
-  const node = await queryOrganization(COUNTS_QUERY, { orgId: org.id, ...kindFilters(scope, search) });
+  const node = await queryOrganization(InboxCountsQuery, { orgId: org.id, ...kindFilters(scope, search) });
   const counts = emptyCounts();
-  KIND_ORDER.forEach((kind) => (counts[kind] = node[kind]?.pageInfo?.totalRecords ?? 0));
+  KIND_ORDER.forEach((kind) => (counts[kind] = node?.[kind]?.pageInfo?.totalRecords ?? 0));
   return counts;
 }
 

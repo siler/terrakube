@@ -4,12 +4,23 @@ import CommandPalette from "../CommandPalette";
 import { openCommandPalette } from "../openPalette";
 import * as service from "../navigationService";
 import { confirmApprove } from "@/modules/inbox/confirmApprove";
-import { approveRuns, findWaitingRuns } from "@/modules/projects/bulkWorkspaceActions";
+import { WaitingRun, approveRuns, findWaitingRuns } from "@/modules/projects/bulkWorkspaceActions";
 
 jest.mock("../navigationService");
 jest.mock("@/modules/inbox/confirmApprove", () => ({ confirmApprove: jest.fn() }));
 jest.mock("@/modules/projects/bulkWorkspaceActions");
-const mocked = service as jest.Mocked<typeof service>;
+const mocked = jest.mocked(service);
+const waiting = jest.mocked(findWaitingRuns);
+
+const run = (jobId: string, workspaceId: string): WaitingRun => ({
+  jobId,
+  workspaceId,
+  hardViolations: 0,
+  softViolations: 0,
+  add: null,
+  change: null,
+  destroy: null,
+});
 
 const ORG_A = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
 const ORG_B = "4fa85f64-5717-4562-b3fc-2c963f66afa6";
@@ -45,8 +56,8 @@ describe("CommandPalette", () => {
     localStorage.clear();
     mocked.searchOrganization.mockResolvedValue({ projects: [], workspaces: [] });
     // clearAllMocks keeps what a test set, so a waiting run from one test would be there in the next.
-    (findWaitingRuns as jest.Mock).mockReset();
-    (findWaitingRuns as jest.Mock).mockResolvedValue([]);
+    waiting.mockReset();
+    waiting.mockResolvedValue([]);
   });
 
   describe("approving the waiting run of a workspace", () => {
@@ -54,7 +65,7 @@ describe("CommandPalette", () => {
       mocked.searchOrganization.mockResolvedValue({
         projects: [],
         workspaces: [{ id: "ws-1", name: "ledger-db" }],
-      } as never);
+      });
 
     it("offers it right under the selected workspace, and asks before approving", async () => {
       mocked.searchOrganization.mockResolvedValue({
@@ -63,8 +74,8 @@ describe("CommandPalette", () => {
           { id: "ws-1", name: "ledger-db" },
           { id: "ws-2", name: "ledger-web" },
         ],
-      } as never);
-      (findWaitingRuns as jest.Mock).mockResolvedValue([{ jobId: "412", workspaceId: "ws-1" }]);
+      });
+      waiting.mockResolvedValue([run("412", "ws-1")]);
       renderPalette();
       openWithKeyboard();
       const input = await screen.findByRole("combobox", { name: "Search" });
@@ -106,7 +117,7 @@ describe("CommandPalette", () => {
 
     it("offers nothing, and does not break, when the lookup fails", async () => {
       search();
-      (findWaitingRuns as jest.Mock).mockRejectedValueOnce(new Error("down"));
+      waiting.mockRejectedValueOnce(new Error("down"));
       renderPalette();
       openWithKeyboard();
       const input = await screen.findByRole("combobox", { name: "Search" });
@@ -127,9 +138,9 @@ describe("CommandPalette", () => {
           { id: "ws-2", name: "ledger-web" },
           { id: "ws-3", name: "ledger-api" },
         ],
-      } as never);
-      (findWaitingRuns as jest.Mock).mockImplementation(async (_org: string, ids: string[]) =>
-        ids[0] === "ws-1" ? [{ jobId: "412", workspaceId: "ws-1" }] : []
+      });
+      waiting.mockImplementation(async (_org: string, ids: string[]) =>
+        ids[0] === "ws-1" ? [run("412", "ws-1")] : []
       );
       renderPalette();
       openWithKeyboard();
@@ -158,7 +169,7 @@ describe("CommandPalette", () => {
 
     it("does not leave the approve row of the last text openable for the next one", async () => {
       search();
-      (findWaitingRuns as jest.Mock).mockResolvedValue([{ jobId: "412", workspaceId: "ws-1" }]);
+      waiting.mockResolvedValue([run("412", "ws-1")]);
       renderPalette();
       openWithKeyboard();
       const input = await screen.findByRole("combobox", { name: "Search" });
@@ -297,11 +308,11 @@ describe("CommandPalette", () => {
   });
 
   it("does not offer the results of the text before while the new text is being searched", async () => {
-    const finishSecond: Array<(value: { projects: []; workspaces: { id: string; name: string }[] }) => void> = [];
+    const finishSecond: Array<(value: service.SearchHits) => void> = [];
     mocked.searchOrganization
       .mockResolvedValueOnce({ projects: [], workspaces: [{ id: "w1", name: "ledger-db" }] })
       .mockResolvedValueOnce({ projects: [], workspaces: [{ id: "w1", name: "ledger-db" }] })
-      .mockImplementation(() => new Promise((resolve) => finishSecond.push(resolve as (typeof finishSecond)[number])));
+      .mockImplementation(() => new Promise<service.SearchHits>((resolve) => finishSecond.push(resolve)));
     renderPalette();
     openWithKeyboard();
     const input = await screen.findByRole("combobox", { name: "Search" });
@@ -352,9 +363,8 @@ describe("CommandPalette", () => {
     fireEvent.change(input, { target: { value: "ledger" } });
     fireEvent.click(await screen.findByRole("option", { name: /ledger-db/ }));
 
-    expect(JSON.parse(localStorage.getItem("terrakube-palette-recent") ?? "[]")[0]).toMatchObject({
-      title: "ledger-db",
-    });
+    const recents: unknown = JSON.parse(localStorage.getItem("terrakube-palette-recent") ?? "[]");
+    expect(recents).toEqual([expect.objectContaining({ title: "ledger-db" })]);
   });
 
   it("says when nothing matches, and when search is unavailable", async () => {

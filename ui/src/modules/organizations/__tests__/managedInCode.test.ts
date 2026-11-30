@@ -8,7 +8,7 @@ jest.mock("@/config/axiosConfig", () => ({
   default: { get: jest.fn() },
   axiosAuxiliary: { get: jest.fn() },
 }));
-const get = axiosAuxiliary.get as jest.Mock;
+const get = jest.mocked(axiosAuxiliary.get);
 
 const answer = (attributes: object) => ({ data: { data: { attributes } } });
 

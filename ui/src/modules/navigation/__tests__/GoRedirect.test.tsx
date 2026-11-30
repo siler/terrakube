@@ -5,7 +5,7 @@ import * as service from "../navigationService";
 
 jest.mock("../navigationService");
 
-const mocked = service as jest.Mocked<typeof service>;
+const mocked = jest.mocked(service);
 
 function Where() {
   return <div data-testid="where">{useLocation().pathname}</div>;
