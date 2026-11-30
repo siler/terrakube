@@ -1,13 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { axe, toHaveNoViolations } from "jest-axe";
 import { MemoryRouter } from "react-router-dom";
-import { listDriftChecks } from "../../driftService";
+import { type DriftCheck, listDriftChecks } from "../../driftService";
 import WorkspaceDrift, { type WorkspaceDriftFields } from "../WorkspaceDrift";
 
 expect.extend(toHaveNoViolations);
 
 jest.mock("../../driftService");
-const list = listDriftChecks as jest.Mock;
+const list = jest.mocked(listDriftChecks);
 
 const workspace = (fields: Partial<WorkspaceDriftFields>): WorkspaceDriftFields => ({
   id: "ws-1",
@@ -25,7 +25,7 @@ const renderDrift = (ws: WorkspaceDriftFields) =>
     </MemoryRouter>
   );
 
-const checks = [
+const checks: DriftCheck[] = [
   { id: "9", createdDate: "2026-11-14T02:00:00Z", result: "drift", add: 0, change: 2, destroy: 0 },
   { id: "8", createdDate: "2026-11-13T02:00:00Z", result: "drift", add: 0, change: 1, destroy: 0 },
   { id: "7", createdDate: "2026-11-10T02:00:00Z", result: "clean", add: 0, change: 0, destroy: 0 },
@@ -34,7 +34,7 @@ const checks = [
 describe("WorkspaceDrift", () => {
   beforeEach(() => {
     jest.resetAllMocks();
-    list.mockResolvedValue({ isError: false, data: checks });
+    list.mockResolvedValue({ isError: false, responseCode: 200, data: checks });
   });
 
   it("shows nothing for a workspace that was never checked", () => {
@@ -89,7 +89,7 @@ describe("WorkspaceDrift", () => {
   });
 
   it("says a clean workspace has no drift, without a list when there is only one check", async () => {
-    list.mockResolvedValue({ isError: false, data: [checks[2]] });
+    list.mockResolvedValue({ isError: false, responseCode: 200, data: [checks[2]] });
     renderDrift(workspace({ driftStatus: "clean", driftLastChecked: "2026-11-14T02:00:00Z", driftJobId: 7 }));
 
     expect(await screen.findByText("No drift")).toBeInTheDocument();
@@ -98,7 +98,7 @@ describe("WorkspaceDrift", () => {
   });
 
   it("still says what it knows when the checks cannot be read", async () => {
-    list.mockResolvedValue({ isError: true });
+    list.mockResolvedValue({ isError: true, responseCode: 500 });
     renderDrift(workspace({ driftStatus: "drifted", driftFirstSeen: "2026-11-11T02:00:00Z", driftJobId: 9 }));
 
     expect(await screen.findByText("Drifted")).toBeInTheDocument();

@@ -1,4 +1,6 @@
-import { apiPost } from "@/modules/api/apiWrapper";
+import { graphql } from "@/domain/generated/graphql";
+import { apiGraphQL } from "@/modules/api/apiWrapper";
+import { auxiliaryGraphqlRequest, connectionNodes } from "@/modules/api/graphqlRequest";
 import { ApiResponse } from "@/modules/api/types";
 import quoteRsql from "./utils/quoteRsql";
 import { DRIFT_WINDOW_DAYS, createdWithin } from "./jobWindow";
@@ -12,6 +14,29 @@ export type DriftCheck = {
   destroy: number | null;
 };
 
+const DriftChecks = graphql(`
+  query DriftChecks($orgId: String!, $filter: String) {
+    organization(ids: [$orgId]) {
+      edges {
+        node {
+          job(sort: "-createdDate", filter: $filter) {
+            edges {
+              node {
+                id
+                createdDate
+                driftResult
+                planAdd
+                planChange
+                planDestroy
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`);
+
 /**
  * The drift checks of a workspace, newest first: the scheduled plan-only runs the API marked as checks.
  * Only the last {@link DRIFT_WINDOW_DAYS} days are read. No first/after: Job's read permission is evaluated in memory, so Elide rejects them ("Cannot paginate job").
@@ -21,37 +46,29 @@ export async function listDriftChecks(
   workspaceId: string,
   limit = 10
 ): Promise<ApiResponse<DriftCheck[]>> {
-  const body = {
-    query: `query ($orgId: String!, $filter: String) {
-      organization(ids: [$orgId]) { edges { node {
-        job(sort: "-createdDate", filter: $filter) {
-          edges { node { id createdDate driftResult planAdd planChange planDestroy } }
-        }
-      } } }
-    }`,
-    variables: {
-      orgId: organizationId,
-      filter: `workspace.id==${quoteRsql(workspaceId)};driftResult=isnull=false;${createdWithin(DRIFT_WINDOW_DAYS)}`,
-    },
-  };
-  const result = await apiPost<unknown, any>("/graphql/api/v1", body, (data) => data, {
-    dataWrapped: true,
-    contentType: "application/json",
-  });
+  const result = await apiGraphQL(
+    () =>
+      auxiliaryGraphqlRequest(DriftChecks, {
+        orgId: organizationId,
+        filter: `workspace.id==${quoteRsql(workspaceId)};driftResult=isnull=false;${createdWithin(DRIFT_WINDOW_DAYS)}`,
+      }),
+    { requireAuth: true }
+  );
   if (result.isError) {
     return { isError: true, responseCode: result.responseCode, error: result.error };
   }
-  const edges = result.data?.organization?.edges?.[0]?.node?.job?.edges ?? [];
+  const jobs = connectionNodes(connectionNodes(result.data.organization)[0]?.job);
   return {
     isError: false,
     responseCode: result.responseCode,
-    data: edges.slice(0, limit).map((edge: any) => ({
-      id: String(edge.node.id),
-      createdDate: edge.node.createdDate ?? undefined,
-      result: edge.node.driftResult,
-      add: edge.node.planAdd ?? null,
-      change: edge.node.planChange ?? null,
-      destroy: edge.node.planDestroy ?? null,
+    data: jobs.slice(0, limit).map((job) => ({
+      id: String(job.id ?? ""),
+      createdDate: job.createdDate ?? undefined,
+      // The page renders anything but drift as clean.
+      result: job.driftResult === "drift" ? "drift" : "clean",
+      add: job.planAdd ?? null,
+      change: job.planChange ?? null,
+      destroy: job.planDestroy ?? null,
     })),
   };
 }

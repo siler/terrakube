@@ -2,6 +2,9 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { useManagedInCode } from "@/modules/organizations/managedInCode";
 import { WorkspaceSettings } from "../WorkspaceSettings";
+import { workspacePageRow } from "@/testUtils/workspacePageRow";
+
+type SectionProps = { manageWorkspace?: boolean };
 
 // Each section is replaced by a marker that says whether it was allowed to change the workspace, because what is
 // under test is what WorkspaceSettings passes down, not the sections themselves.
@@ -9,31 +12,33 @@ function Marker({ name, manageWorkspace }: { name: string; manageWorkspace?: boo
   return <div data-testid={name} data-manage={String(manageWorkspace)} />;
 }
 jest.mock("../General", () => ({
-  WorkspaceGeneral: (props: any) => <Marker name="general" manageWorkspace={props.manageWorkspace} />,
+  WorkspaceGeneral: (props: SectionProps) => <Marker name="general" manageWorkspace={props.manageWorkspace} />,
 }));
 jest.mock("../Policies", () => ({
-  WorkspacePolicies: (props: any) => <Marker name="policies" manageWorkspace={props.manageWorkspace} />,
+  WorkspacePolicies: (props: SectionProps) => <Marker name="policies" manageWorkspace={props.manageWorkspace} />,
 }));
 jest.mock("../Locking", () => ({
-  WorkspaceLocking: (props: any) => <Marker name="locking" manageWorkspace={props.manageWorkspace} />,
+  WorkspaceLocking: (props: SectionProps) => <Marker name="locking" manageWorkspace={props.manageWorkspace} />,
 }));
 jest.mock("../SSHKey", () => ({
-  WorkspaceSSHKey: (props: any) => <Marker name="sshkey" manageWorkspace={props.manageWorkspace} />,
+  WorkspaceSSHKey: (props: SectionProps) => <Marker name="sshkey" manageWorkspace={props.manageWorkspace} />,
 }));
 jest.mock("../Webhook", () => ({
-  WorkspaceWebhook: (props: any) => <Marker name="webhook" manageWorkspace={props.manageWorkspace} />,
+  WorkspaceWebhook: (props: SectionProps) => <Marker name="webhook" manageWorkspace={props.manageWorkspace} />,
 }));
 jest.mock("../Notifications", () => ({
-  WorkspaceNotifications: (props: any) => <Marker name="notifications" manageWorkspace={props.manageWorkspace} />,
+  WorkspaceNotifications: (props: SectionProps) => (
+    <Marker name="notifications" manageWorkspace={props.manageWorkspace} />
+  ),
 }));
 jest.mock("../Advanced", () => ({
-  WorkspaceAdvanced: (props: any) => <Marker name="advanced" manageWorkspace={props.manageWorkspace} />,
+  WorkspaceAdvanced: (props: SectionProps) => <Marker name="advanced" manageWorkspace={props.manageWorkspace} />,
 }));
 jest.mock("../StateShared", () => ({
-  WorkspaceStateShared: (props: any) => <Marker name="state" manageWorkspace={props.manageWorkspace} />,
+  WorkspaceStateShared: (props: SectionProps) => <Marker name="state" manageWorkspace={props.manageWorkspace} />,
 }));
 jest.mock("../TeamAccess", () => ({
-  WorkspaceTeamAccess: (props: any) => <Marker name="team-access" manageWorkspace={props.manageWorkspace} />,
+  WorkspaceTeamAccess: (props: SectionProps) => <Marker name="team-access" manageWorkspace={props.manageWorkspace} />,
 }));
 jest.mock("@/modules/organizations/managedInCode");
 jest.mock("@/components/settings/ManagedInCodeBanner", () => ({
@@ -42,7 +47,7 @@ jest.mock("@/components/settings/ManagedInCodeBanner", () => ({
   ),
 }));
 
-const managed = useManagedInCode as jest.Mock;
+const managed = jest.mocked(useManagedInCode);
 
 const renderSection = (activeSection: string) =>
   render(
@@ -53,7 +58,7 @@ const renderSection = (activeSection: string) =>
           element={
             <WorkspaceSettings
               organizationId="org-1"
-              workspace={{ id: "ws-1", attributes: { name: "ws" } } as never}
+              workspace={workspacePageRow({ id: "ws-1", name: "ws" })}
               orgTemplates={[]}
               manageWorkspace
               activeSection={activeSection}

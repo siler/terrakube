@@ -8,7 +8,8 @@ export async function mapWithLimit<T, R>(
   limit: number,
   fn: (item: T, index: number) => Promise<R>
 ): Promise<PromiseSettledResult<R>[]> {
-  const results: PromiseSettledResult<R>[] = new Array(items.length);
+  // Every index is filled by a worker before this returns.
+  const results: PromiseSettledResult<R>[] = [];
   let next = 0;
   const worker = async () => {
     while (next < items.length) {

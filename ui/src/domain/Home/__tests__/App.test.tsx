@@ -4,7 +4,7 @@ import type { createBrowserRouter } from "react-router-dom";
 
 type Router = ReturnType<typeof createBrowserRouter>;
 
-const mockUseAuth = jest.fn();
+const mockUseAuth = jest.fn<unknown, []>();
 
 jest.mock("../../../config/authConfig", () => ({
   useAuth: () => mockUseAuth(),
@@ -21,7 +21,7 @@ jest.mock("@/modules/organizations/OrganizationSummaryContext", () => ({
 
 // Shows where the app's router starts instead of rendering the whole app.
 jest.mock("react-router-dom", () => ({
-  ...jest.requireActual("react-router-dom"),
+  ...jest.requireActual<typeof import("react-router-dom")>("react-router-dom"),
   RouterProvider: ({ router }: { router: Router }) => (
     <div data-testid="router-location">
       {router.state.location.pathname}

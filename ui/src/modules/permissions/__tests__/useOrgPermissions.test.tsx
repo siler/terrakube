@@ -4,9 +4,12 @@ import { useOrgPermissions } from "../useOrgPermissions";
 
 jest.mock("../../../config/axiosConfig", () => ({ __esModule: true, default: { get: jest.fn() } }));
 jest.mock("@/config/apiUrls", () => ({ apiUrl: (path: string) => `https://api.example.com${path}` }));
-jest.mock("react-router-dom", () => ({ ...jest.requireActual("react-router-dom"), useParams: () => ({}) }));
+jest.mock("react-router-dom", () => ({
+  ...jest.requireActual<typeof import("react-router-dom")>("react-router-dom"),
+  useParams: () => ({}),
+}));
 
-const get = axiosInstance.get as jest.Mock;
+const get = jest.mocked(axiosInstance.get);
 
 describe("useOrgPermissions", () => {
   beforeEach(() => jest.clearAllMocks());

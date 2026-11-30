@@ -167,7 +167,10 @@ describe("CostEstimationOutput", () => {
     // Expand resource cost components + subresources
     const rowButton = screen.getByRole("button", { name: /aws_instance\.api/i });
     fireEvent.click(rowButton);
-    const listItem = rowButton.closest("li")!;
+    const listItem = rowButton.closest("li");
+    if (listItem === null) {
+      throw new Error("Expected the resource row inside a list item");
+    }
     expect(within(listItem).getByText("Instance usage (Linux/UNIX, on-demand, m5.large)")).toBeInTheDocument();
     expect(within(listItem).getByText("root_block_device")).toBeInTheDocument();
     expect(within(listItem).getByText("Storage (general purpose SSD, gp3)")).toBeInTheDocument();

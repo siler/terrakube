@@ -1,12 +1,20 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import axiosInstance from "../../../config/axiosConfig";
 import { GeneralSettings } from "../General";
+import { requestAttributes } from "@/testUtils/readRequestBody";
 
+type MockResponse = { status?: number; data?: unknown };
+
+const mockGet = jest.fn<Promise<MockResponse>, [url: string, config?: unknown]>();
+const mockPatch = jest.fn<Promise<MockResponse>, [url: string, body?: unknown, config?: unknown]>();
 jest.mock("../../../config/axiosConfig", () => ({
   __esModule: true,
-  default: { get: jest.fn(), patch: jest.fn(), delete: jest.fn() },
-  getErrorMessage: (err: any) => err?.message || "Error",
+  default: {
+    get: (...args: Parameters<typeof mockGet>) => mockGet(...args),
+    patch: (...args: Parameters<typeof mockPatch>) => mockPatch(...args),
+    delete: jest.fn(),
+  },
+  getErrorMessage: (err: unknown) => (err instanceof Error && err.message ? err.message : "Error"),
   isPermissionError: () => false,
 }));
 jest.mock("@/modules/organizations/useOrganizationSummaries", () => ({
@@ -15,8 +23,8 @@ jest.mock("@/modules/organizations/useOrganizationSummaries", () => ({
 jest.mock("@/hooks/useOrganizationName", () => ({ cacheOrganizationName: jest.fn() }));
 jest.mock("@/components/settings/ManagedInCodeBanner", () => ({ ManagedInCodeBanner: () => null }));
 
-const get = axiosInstance.get as jest.Mock;
-const patch = axiosInstance.patch as jest.Mock;
+const get = mockGet;
+const patch = mockPatch;
 
 const organization = (attributes: object = {}) => ({
   data: {
@@ -50,7 +58,13 @@ const save = async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Update organization" }));
 };
 
-const sentAttributes = () => patch.mock.calls[0][1].data.attributes;
+const sentAttributes = () => {
+  const call = patch.mock.calls[0];
+  if (call === undefined) {
+    throw new Error("Expected the organization to be updated");
+  }
+  return requestAttributes(call[1]);
+};
 
 describe("organization General settings, managed in code", () => {
   beforeEach(() => {

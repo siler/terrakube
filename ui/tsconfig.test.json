@@ -31,6 +31,8 @@
     "ignoreDeprecations": "6.0",
     "types": ["jest", "node"]
   },
-  "include": ["src", "vite", "jest.setup.ts"]
-
+  "include": ["src", "vite", "jest.setup.ts"],
+    // TypeScript 6 drops a .tsx from the project when a same-basename .ts sits next to it, so the
+  // useOrgPermissions test pair (upstream's layout) must be named here to stay type-aware-lintable.
+  "files": ["src/modules/permissions/__tests__/useOrgPermissions.test.tsx"]
 }

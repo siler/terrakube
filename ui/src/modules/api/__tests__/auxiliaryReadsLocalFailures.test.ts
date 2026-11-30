@@ -10,6 +10,8 @@ import {
   searchOrganization,
 } from "@/modules/navigation/navigationService";
 import { loadOrgOverview } from "@/modules/organizations/overview/orgOverviewService";
+import { listDriftChecks } from "@/modules/workspaces/driftService";
+import { listRunPolicyResults } from "@/modules/workspaces/runPolicyService";
 
 jest.mock("@/config/authConfig", () => ({ mgr: { removeUser: jest.fn() } }));
 const mockToken = jest.fn<{ access_token: string } | null, []>();
@@ -50,6 +52,7 @@ const rejectingReads: [string, () => Promise<unknown>][] = [
   ["findProjectByName", () => findProjectByName("org", "x")],
   ["searchOrganization", () => searchOrganization("org", "x")],
   ["loadOrgOverview", () => loadOrgOverview("org")],
+  ["listRunPolicyResults", () => listRunPolicyResults("org", "ws-1")],
 ];
 
 describe("reads that apiPost sent keep their failures local", () => {
@@ -96,6 +99,54 @@ describe("reads that apiPost sent keep their failures local", () => {
     const sent = graphqlAnswers(respondWith(EMPTY));
 
     await read();
+
+    expect(sent.mock.lastCall?.[0].headers.Authorization).toBe("Bearer token");
+  });
+});
+
+describe("drift checks, read as apiPost answered, keep their failures local", () => {
+  beforeEach(() => {
+    setBackendError(null);
+    resetRequestMetrics();
+    mockToken.mockReturnValue({ access_token: "token" });
+  });
+
+  it("reports a 503 as its own error, not the app-wide backend-error screen", async () => {
+    graphqlAnswers(rejectWith(503));
+
+    expect(await listDriftChecks("org", "ws-1")).toEqual({
+      isError: true,
+      responseCode: 503,
+      error: { statusCode: 503, message: "Failed to request", status: "Internal server error" },
+    });
+    expect(getBackendError()).toBeNull();
+    expect(getGlobalBackendErrorActivations()).toEqual({});
+  });
+
+  it("does not clear a genuine outage when it succeeds", async () => {
+    setBackendError(503);
+    graphqlAnswers(respondWith(EMPTY));
+
+    expect((await listDriftChecks("org", "ws-1")).isError).toBe(false);
+    expect(getBackendError()).toBe(503);
+  });
+
+  it("sends nothing without a token and answers as apiPost did", async () => {
+    mockToken.mockReturnValue(null);
+    const sent = graphqlAnswers(respondWith(EMPTY));
+
+    expect(await listDriftChecks("org", "ws-1")).toEqual({
+      isError: true,
+      responseCode: 404,
+      error: { status: "Unauthorized", statusCode: 401 },
+    });
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("sends the token with the request", async () => {
+    const sent = graphqlAnswers(respondWith(EMPTY));
+
+    await listDriftChecks("org", "ws-1");
 
     expect(sent.mock.lastCall?.[0].headers.Authorization).toBe("Bearer token");
   });

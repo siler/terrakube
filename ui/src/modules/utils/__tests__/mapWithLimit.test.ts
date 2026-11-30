@@ -25,7 +25,11 @@ describe("mapWithLimit", () => {
     });
 
     expect(results.map((result) => result.status)).toEqual(["fulfilled", "rejected", "fulfilled"]);
-    expect((results[1] as PromiseRejectedResult).reason.message).toBe("nope");
+    const failed = results[1];
+    if (failed?.status !== "rejected") {
+      throw new Error("Expected the second item to fail");
+    }
+    expect(failed.reason).toEqual(new Error("nope"));
   });
 
   it("returns nothing for nothing, and treats a limit below one as one", async () => {
