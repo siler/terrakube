@@ -1,13 +1,15 @@
+import type { ReactNode } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { loadInbox } from "@/modules/inbox/inboxService";
 import { usePolling } from "@/hooks";
 import projectService from "@/modules/projects/projectService";
-import { loadOrgOverview } from "../orgOverviewService";
+import type { ProjectSummaryModel } from "@/modules/projects/projectService";
+import { OrgOverview, loadOrgOverview } from "../orgOverviewService";
 import OrgOverviewPage from "../OrgOverviewPage";
 
 jest.mock("../orgOverviewService", () => ({
-  ...jest.requireActual("../orgOverviewService"),
+  ...jest.requireActual<typeof import("../orgOverviewService")>("../orgOverviewService"),
   loadOrgOverview: jest.fn(),
 }));
 jest.mock("@/modules/inbox/inboxService");
@@ -19,7 +21,12 @@ jest.mock("@/hooks/useOrganizationName", () => ({ useOrganizationName: () => "aw
 jest.mock("@/hooks", () => ({ usePolling: jest.fn() }));
 jest.mock("@/components/layout/PageWrapper/PageWrapper", () => ({
   __esModule: true,
-  default: ({ title, subTitle, actions, children }: any) => (
+  default: ({
+    title,
+    subTitle,
+    actions,
+    children,
+  }: Record<"title" | "subTitle" | "actions" | "children", ReactNode>) => (
     <div>
       <h1>{title}</h1>
       <p>{subTitle}</p>
@@ -29,7 +36,12 @@ jest.mock("@/components/layout/PageWrapper/PageWrapper", () => ({
   ),
 }));
 
-const summary = (over: object) => ({
+const overviewOf = jest.mocked(loadOrgOverview);
+const inboxOf = jest.mocked(loadInbox);
+const summaries = jest.mocked(projectService.listProjectSummaries);
+const polling = jest.mocked(usePolling);
+
+const summary = (over: Partial<ProjectSummaryModel>): ProjectSummaryModel => ({
   id: "p1",
   name: "Payments",
   workspaceCount: 5,
@@ -40,7 +52,17 @@ const summary = (over: object) => ({
   waitingApprovalCount: 0,
   neverRunCount: 1,
   nonCompliantCount: 0,
+  hardViolationCount: 0,
+  softViolationCount: 0,
+  compliantCount: 0,
+  exemptedCount: 0,
+  lockedCount: 0,
   attentionCount: 2,
+  cliDrivenCount: 0,
+  vcsDrivenCount: 0,
+  noRunStatusCount: 0,
+  queuedJobCount: 0,
+  teamCount: 0,
   ...over,
 });
 
@@ -56,7 +78,7 @@ const renderPage = () =>
 describe("OrgOverviewPage", () => {
   beforeEach(() => {
     jest.resetAllMocks();
-    (loadOrgOverview as jest.Mock).mockResolvedValue({
+    overviewOf.mockResolvedValue({
       counts: {
         workspaces: 29,
         status: { completed: 16, failed: 4, waiting: 1, running: 2, never: 6 },
@@ -66,7 +88,7 @@ describe("OrgOverviewPage", () => {
       },
       recent: [{ workspaceId: "w9", name: "svc-17", status: "completed", at: "2026-11-14T10:00:00Z" }],
     });
-    (loadInbox as jest.Mock).mockResolvedValue({
+    inboxOf.mockResolvedValue({
       counts: { waiting: 1, failed: 4, drifted: 1, policy: 2 },
       failedOrganizations: [],
       items: [
@@ -91,8 +113,9 @@ describe("OrgOverviewPage", () => {
         },
       ],
     });
-    (projectService.listProjectSummaries as jest.Mock).mockResolvedValue({
+    summaries.mockResolvedValue({
       isError: false,
+      responseCode: 200,
       data: { items: [summary({})], totalRecords: 1 },
     });
   });
@@ -116,7 +139,7 @@ describe("OrgOverviewPage", () => {
   });
 
   it("says the projects could not be read instead of saying there are none", async () => {
-    (projectService.listProjectSummaries as jest.Mock).mockResolvedValue({ isError: true, data: undefined });
+    summaries.mockResolvedValue({ isError: true, responseCode: 500 });
 
     renderPage();
 
@@ -149,7 +172,7 @@ describe("OrgOverviewPage", () => {
     );
     await screen.findByText("29 workspaces in 6 projects");
 
-    (loadOrgOverview as jest.Mock).mockRejectedValue(new Error("down"));
+    overviewOf.mockRejectedValue(new Error("down"));
     fireEvent.click(screen.getByRole("link", { name: "other organization" }));
 
     expect(await screen.findByText("Could not load the overview.")).toBeInTheDocument();
@@ -181,14 +204,14 @@ describe("OrgOverviewPage", () => {
     renderPage();
     await screen.findByText("29 workspaces in 6 projects");
 
-    expect((projectService.listProjectSummaries as jest.Mock).mock.calls[0][1]).toMatchObject({
+    expect(summaries.mock.calls[0]?.[1]).toMatchObject({
       sort: "-attentionCount,+name",
       pageSize: 5,
     });
   });
 
   it("says what needs you could not be read instead of saying nothing needs you", async () => {
-    (loadInbox as jest.Mock).mockResolvedValue({
+    inboxOf.mockResolvedValue({
       counts: { waiting: 0, failed: 0, drifted: 0, policy: 0 },
       failedOrganizations: ["aws"],
       items: [],
@@ -211,14 +234,17 @@ describe("OrgOverviewPage", () => {
       },
       recent: [],
     });
-    let finishOlder: (value: unknown) => void = () => {};
-    (loadOrgOverview as jest.Mock)
-      .mockImplementationOnce(() => new Promise((resolve) => (finishOlder = resolve)))
+    let finishOlder: (value: OrgOverview) => void = () => {};
+    overviewOf
+      .mockImplementationOnce(() => new Promise<OrgOverview>((resolve) => (finishOlder = resolve)))
       .mockResolvedValueOnce(overview(31));
-    (usePolling as jest.Mock).mockImplementation(() => undefined);
+    polling.mockReturnValue({ clear: jest.fn() });
 
     renderPage();
-    const reload = (usePolling as jest.Mock).mock.calls[0][0] as () => Promise<void>;
+    const reload = polling.mock.calls[0]?.[0];
+    if (reload === undefined) {
+      throw new Error("Expected the page to poll");
+    }
     await act(async () => {
       await reload();
     });
@@ -231,15 +257,16 @@ describe("OrgOverviewPage", () => {
   });
 
   it("says so when it cannot load", async () => {
-    (loadOrgOverview as jest.Mock).mockRejectedValue(new Error("down"));
+    overviewOf.mockRejectedValue(new Error("down"));
     renderPage();
 
     expect(await screen.findByText("Could not load the overview.")).toBeInTheDocument();
   });
 
   it("says which team owns a project, when it has one", async () => {
-    (projectService.listProjectSummaries as jest.Mock).mockResolvedValue({
+    summaries.mockResolvedValue({
       isError: false,
+      responseCode: 200,
       data: { items: [summary({ ownerTeam: "payments-devs" }), summary({ id: "p2", name: "Data" })], totalRecords: 2 },
     });
     renderPage();

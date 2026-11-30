@@ -7,7 +7,7 @@ import { ORGANIZATION_ARCHIVE } from "@/config/actionTypes";
 import projectService from "@/modules/projects/projectService";
 import { usePolling } from "@/hooks";
 import { listOrganizationNames } from "@/modules/navigation/navigationService";
-import { approveRuns, findWaitingRuns } from "@/modules/projects/bulkWorkspaceActions";
+import { WaitingRun, approveRuns, findWaitingRuns } from "@/modules/projects/bulkWorkspaceActions";
 import InboxPage from "../InboxPage";
 import { loadInboxCounts, loadInboxPage, loadOrganizationCounts } from "../inboxService";
 import { InboxCounts, InboxItem, InboxKind } from "../inboxModel";
@@ -27,13 +27,31 @@ jest.mock("@/modules/projects/projectService", () => ({
   default: { getCurrentGroups: jest.fn() },
 }));
 
-const names = listOrganizationNames as jest.Mock;
-const counts = loadInboxCounts as jest.Mock;
-const pages = loadInboxPage as jest.Mock;
-const summaries = loadOrganizationCounts as jest.Mock;
-const waiting = findWaitingRuns as jest.Mock;
-const approve = approveRuns as jest.Mock;
-const groups = projectService.getCurrentGroups as jest.Mock;
+const names = jest.mocked(listOrganizationNames);
+const counts = jest.mocked(loadInboxCounts);
+const pages = jest.mocked(loadInboxPage);
+const summaries = jest.mocked(loadOrganizationCounts);
+const waiting = jest.mocked(findWaitingRuns);
+const approve = jest.mocked(approveRuns);
+const groups = jest.mocked(projectService.getCurrentGroups);
+
+const latestPoll = () => {
+  const call = jest.mocked(usePolling).mock.lastCall;
+  if (call === undefined) {
+    throw new Error("Expected the page to poll");
+  }
+  return call[0];
+};
+
+const run = (jobId: string, workspaceId: string): WaitingRun => ({
+  jobId,
+  workspaceId,
+  hardViolations: 0,
+  softViolations: 0,
+  add: null,
+  change: null,
+  destroy: null,
+});
 
 const ORG = { id: "org-1", name: "JXP" };
 
@@ -80,8 +98,8 @@ describe("InboxPage", () => {
     names.mockResolvedValue([ORG]);
     counts.mockResolvedValue(some());
     pages.mockImplementation(async (_org, query) => ({
-      items: rowsOf[query.kind as InboxKind],
-      total: rowsOf[query.kind as InboxKind].length,
+      items: rowsOf[query.kind],
+      total: rowsOf[query.kind].length,
     }));
   });
 
@@ -237,7 +255,7 @@ describe("InboxPage", () => {
 
       // The waiting runs were approved elsewhere, so the poll finds failures first.
       counts.mockResolvedValue(some({ waiting: 0, failed: 5, policy: 0 }));
-      const poll = (usePolling as jest.Mock).mock.calls.at(-1)[0] as () => Promise<void>;
+      const poll = latestPoll();
       await act(async () => poll());
 
       await waitFor(() =>
@@ -255,8 +273,7 @@ describe("InboxPage", () => {
     it("links a failure to its runs, drift to its plan and a policy violation to the workspace", async () => {
       counts.mockResolvedValue(some({ waiting: 0, failed: 1, drifted: 1, policy: 1 }));
       pages.mockImplementation(async (_org, query) => ({
-        items:
-          query.kind === "drifted" ? [item("drifted", "network", { runId: "40" })] : rowsOf[query.kind as InboxKind],
+        items: query.kind === "drifted" ? [item("drifted", "network", { runId: "40" })] : rowsOf[query.kind],
         total: 1,
       }));
       renderPage();
@@ -312,7 +329,7 @@ describe("InboxPage", () => {
 
   describe("approving", () => {
     it("approves one run after confirming, and refreshes", async () => {
-      waiting.mockResolvedValue([{ jobId: "7", workspaceId: "ledger-db-id" }]);
+      waiting.mockResolvedValue([run("7", "ledger-db-id")]);
       approve.mockResolvedValue({ succeeded: ["7"], failed: [] });
       renderPage();
       fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
@@ -347,10 +364,7 @@ describe("InboxPage", () => {
       });
 
       it("approves the ones picked, in one confirmation", async () => {
-        waiting.mockResolvedValue([
-          { jobId: "1", workspaceId: "a-db-id" },
-          { jobId: "2", workspaceId: "c-db-id" },
-        ]);
+        waiting.mockResolvedValue([run("1", "a-db-id"), run("2", "c-db-id")]);
         approve.mockResolvedValue({ succeeded: ["1", "2"], failed: [] });
         renderPage("/inbox?org=org-1&kind=waiting");
         fireEvent.click(await screen.findByRole("checkbox", { name: "Select a-db" }));
@@ -375,7 +389,7 @@ describe("InboxPage", () => {
       });
 
       it("counts the runs that were no longer waiting instead of calling them failures", async () => {
-        waiting.mockResolvedValue([{ jobId: "1", workspaceId: "a-db-id" }]);
+        waiting.mockResolvedValue([run("1", "a-db-id")]);
         approve.mockResolvedValue({ succeeded: ["1"], failed: [] });
         renderPage("/inbox?org=org-1&kind=waiting");
         fireEvent.click(await screen.findByRole("checkbox", { name: "Select a-db" }));
@@ -418,7 +432,7 @@ describe("InboxPage", () => {
       await screen.findAllByRole("button", { name: /^Open / });
       summaries.mockClear();
 
-      const poll = (usePolling as jest.Mock).mock.calls.at(-1)[0] as () => Promise<void>;
+      const poll = latestPoll();
       await act(async () => poll());
 
       expect(summaries).toHaveBeenCalledTimes(1);
@@ -432,7 +446,7 @@ describe("InboxPage", () => {
       await screen.findAllByRole("button", { name: /^Open / });
       summaries.mockClear();
 
-      const poll = (usePolling as jest.Mock).mock.calls.at(-1)[0] as () => Promise<void>;
+      const poll = latestPoll();
       await act(async () => poll());
 
       expect(summaries).not.toHaveBeenCalled();

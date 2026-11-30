@@ -1,5 +1,6 @@
 import { Modal, message } from "antd";
 import { approveRuns, findWaitingRuns } from "@/modules/projects/bulkWorkspaceActions";
+import { failureMessage } from "@/modules/projects/requestFailure";
 import { InboxItem } from "./inboxModel";
 
 export type ApproveOutcome = { approved: number; skipped: number; heldBack: number; failures: string[] };
@@ -28,8 +29,8 @@ export async function approveWaiting(items: InboxItem[]): Promise<ApproveOutcome
       );
       outcome.approved += result.succeeded.length;
       outcome.failures.push(...result.failed.map((failure) => failure.reason));
-    } catch (err: any) {
-      outcome.failures.push(err?.message ?? "The runs could not be approved");
+    } catch (err: unknown) {
+      outcome.failures.push(failureMessage(err) ?? "The runs could not be approved");
     }
   }
   return outcome;

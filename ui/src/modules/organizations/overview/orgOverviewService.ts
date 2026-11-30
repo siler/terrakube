@@ -1,5 +1,6 @@
-import { apiPost } from "@/modules/api/apiWrapper";
-
+import { graphql } from "@/domain/generated/graphql";
+import { apiGraphQL } from "@/modules/api/apiWrapper";
+import { auxiliaryGraphqlRequest, connectionNodes } from "@/modules/api/graphqlRequest";
 import { StatusCounts } from "@/components/display/OverviewCards/overviewModel";
 
 export type OrgOverviewCounts = {
@@ -13,7 +14,8 @@ export type OrgOverviewCounts = {
 export type RecentRun = {
   workspaceId: string;
   name: string;
-  status: string;
+  /** Null in the API for a workspace that never ran; rendered as no status. */
+  status?: string;
   at?: string;
   projectName?: string;
 };
@@ -22,56 +24,118 @@ export type OrgOverview = { counts: OrgOverviewCounts; recent: RecentRun[] };
 
 const RECENT = 6;
 
+const OrgOverview = graphql(`
+  query OrgOverview($orgId: String!, $first: StringOrInt) {
+    organization(ids: [$orgId]) {
+      edges {
+        node {
+          all: workspace(first: "1", after: "0") {
+            pageInfo {
+              totalRecords
+            }
+          }
+          completed: workspace(first: "1", after: "0", filter: "lastJobStatus=in=('completed','noChanges')") {
+            pageInfo {
+              totalRecords
+            }
+          }
+          failed: workspace(first: "1", after: "0", filter: "lastJobStatus=='failed'") {
+            pageInfo {
+              totalRecords
+            }
+          }
+          waiting: workspace(first: "1", after: "0", filter: "lastJobStatus=='waitingApproval'") {
+            pageInfo {
+              totalRecords
+            }
+          }
+          running: workspace(
+            first: "1"
+            after: "0"
+            filter: "lastJobStatus=in=('running','pending','approved','queue')"
+          ) {
+            pageInfo {
+              totalRecords
+            }
+          }
+          never: workspace(
+            first: "1"
+            after: "0"
+            filter: "(lastJobStatus=='NeverExecuted',lastJobStatus=isnull=true)"
+          ) {
+            pageInfo {
+              totalRecords
+            }
+          }
+          compliant: workspace(first: "1", after: "0", filter: "policyComplianceStatus=='COMPLIANT'") {
+            pageInfo {
+              totalRecords
+            }
+          }
+          nonCompliant: workspace(first: "1", after: "0", filter: "policyComplianceStatus=='NON_COMPLIANT'") {
+            pageInfo {
+              totalRecords
+            }
+          }
+          projects: project(first: "1", after: "0") {
+            pageInfo {
+              totalRecords
+            }
+          }
+          recent: workspace(first: $first, after: "0", sort: "-lastJobDate", filter: "lastJobStatus!='NeverExecuted'") {
+            edges {
+              node {
+                id
+                name
+                lastJobStatus
+                lastJobDate
+                project {
+                  edges {
+                    node {
+                      name
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`);
+
+type Total = { pageInfo?: { totalRecords?: number | null } | null } | null | undefined;
+
+const total = (connection: Total) => connection?.pageInfo?.totalRecords ?? 0;
+
 /** The org-wide numbers and the last runs, in one request. What needs a person comes from the inbox service. */
 export async function loadOrgOverview(orgId: string): Promise<OrgOverview> {
-  const total = "pageInfo { totalRecords }";
-  const result = await apiPost<unknown, any>(
-    "/graphql/api/v1",
-    {
-      query: `query ($orgId: String!, $first: StringOrInt) {
-        organization(ids: [$orgId]) { edges { node {
-          all: workspace(first: "1", after: "0") { ${total} }
-          completed: workspace(first: "1", after: "0", filter: "lastJobStatus=in=('completed','noChanges')") { ${total} }
-          failed: workspace(first: "1", after: "0", filter: "lastJobStatus=='failed'") { ${total} }
-          waiting: workspace(first: "1", after: "0", filter: "lastJobStatus=='waitingApproval'") { ${total} }
-          running: workspace(first: "1", after: "0", filter: "lastJobStatus=in=('running','pending','approved','queue')") { ${total} }
-          never: workspace(first: "1", after: "0", filter: "(lastJobStatus=='NeverExecuted',lastJobStatus=isnull=true)") { ${total} }
-          compliant: workspace(first: "1", after: "0", filter: "policyComplianceStatus=='COMPLIANT'") { ${total} }
-          nonCompliant: workspace(first: "1", after: "0", filter: "policyComplianceStatus=='NON_COMPLIANT'") { ${total} }
-          projects: project(first: "1", after: "0") { ${total} }
-          recent: workspace(first: $first, after: "0", sort: "-lastJobDate", filter: "lastJobStatus!='NeverExecuted'") {
-            edges { node { id name lastJobStatus lastJobDate project { edges { node { name } } } } }
-          }
-        } } }
-      }`,
-      variables: { orgId, first: String(RECENT) },
-    },
-    (data) => data,
-    { dataWrapped: true, contentType: "application/json" }
-  );
+  const result = await apiGraphQL(() => auxiliaryGraphqlRequest(OrgOverview, { orgId, first: String(RECENT) }), {
+    requireAuth: true,
+  });
   if (result.isError) throw new Error(result.error?.message ?? "The request failed");
-  const node = result.data?.organization?.edges?.[0]?.node ?? {};
-  const count = (key: string) => node[key]?.pageInfo?.totalRecords ?? 0;
+  const node = connectionNodes(result.data.organization)[0];
   return {
     counts: {
-      workspaces: count("all"),
+      workspaces: total(node?.all),
       status: {
-        completed: count("completed"),
-        failed: count("failed"),
-        waiting: count("waiting"),
-        running: count("running"),
-        never: count("never"),
+        completed: total(node?.completed),
+        failed: total(node?.failed),
+        waiting: total(node?.waiting),
+        running: total(node?.running),
+        never: total(node?.never),
       },
-      projects: count("projects"),
-      compliant: count("compliant"),
-      nonCompliant: count("nonCompliant"),
+      projects: total(node?.projects),
+      compliant: total(node?.compliant),
+      nonCompliant: total(node?.nonCompliant),
     },
-    recent: (node.recent?.edges ?? []).map((edge: any) => ({
-      workspaceId: edge.node.id,
-      name: edge.node.name,
-      status: edge.node.lastJobStatus,
-      at: edge.node.lastJobDate ?? undefined,
-      projectName: edge.node.project?.edges?.[0]?.node?.name ?? undefined,
+    recent: connectionNodes(node?.recent).map((workspace) => ({
+      workspaceId: workspace.id ?? "",
+      name: workspace.name ?? "",
+      status: workspace.lastJobStatus ?? undefined,
+      at: workspace.lastJobDate ?? undefined,
+      projectName: connectionNodes(workspace.project)[0]?.name ?? undefined,
     })),
   };
 }

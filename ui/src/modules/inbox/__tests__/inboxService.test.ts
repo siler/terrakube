@@ -1,8 +1,26 @@
-import { apiPost } from "@/modules/api/apiWrapper";
+import { Kind, parse, visit } from "graphql";
+import { KIND_ORDER } from "../inboxModel";
 import { loadInbox, loadInboxCounts, loadInboxPage, loadOrganizationCounts } from "../inboxService";
+import { graphqlBody } from "@/testUtils/graphqlPost";
 
-jest.mock("@/modules/api/apiWrapper", () => ({ apiPost: jest.fn() }));
-const post = apiPost as jest.Mock;
+const mockGraphQL = jest.fn<Promise<unknown>, [body: unknown]>();
+jest.mock("@/config/axiosConfig", () => ({
+  __esModule: true,
+  default: {},
+  axiosGraphQLAuxiliary: { post: (_url: string, body: unknown) => mockGraphQL(body).then((data) => ({ data })) },
+}));
+jest.mock("@/config/authConfig", () => ({ mgr: { removeUser: jest.fn() } }));
+jest.mock("@/config/authUser", () => ({ __esModule: true, default: () => ({ access_token: "token" }) }));
+
+const post = mockGraphQL;
+const sent = (index = 0) => {
+  const call = post.mock.calls[index];
+  if (call === undefined) {
+    throw new Error(`Expected GraphQL request ${index}`);
+  }
+  return graphqlBody(call[0]);
+};
+const failure = (message: string) => ({ errors: [{ message }] });
 
 const rows = (total: number, ...nodes: object[]) => ({
   edges: nodes.map((node) => ({ node })),
@@ -15,8 +33,9 @@ const ws = (id: string, name: string, lastJobDate?: string, project?: string) =>
   project: { edges: project ? [{ node: { name: project } }] : [] },
 });
 
-const answer = (waiting: any, failed: any, policy: any, drifted: any = rows(0)) => ({
-  isError: false,
+type Rows = ReturnType<typeof rows>;
+
+const answer = (waiting: Rows, failed: Rows, policy: Rows, drifted: Rows = rows(0)) => ({
   data: { organization: { edges: [{ node: { waiting, failed, drifted, policy } }] } },
 });
 
@@ -24,8 +43,8 @@ describe("loadInbox", () => {
   beforeEach(() => jest.resetAllMocks());
 
   it("collects each kind from each organization, with the real totals and where each one is", async () => {
-    post.mockImplementation(async (_url: string, body: any) =>
-      body.variables.orgId === "a"
+    post.mockImplementation(async (body) =>
+      graphqlBody(body).variables.orgId === "a"
         ? answer(rows(1, ws("w1", "ledger-db", "2026-11-08T06:00:00Z", "payments")), rows(0), rows(0))
         : answer(
             rows(0),
@@ -54,7 +73,7 @@ describe("loadInbox", () => {
 
     await loadInbox([{ id: "a", name: "JXP" }]);
 
-    const request = post.mock.calls[0][1];
+    const request = sent();
     expect(request.variables).toEqual({
       orgId: "a",
       first: "10",
@@ -66,12 +85,30 @@ describe("loadInbox", () => {
     expect(request.query).toContain("filter: $waitingFilter");
   });
 
+  it("orders the first rows of each kind the way the pages of that kind are ordered", async () => {
+    post.mockResolvedValue(answer(rows(0), rows(0), rows(0)));
+    await loadInbox([{ id: "a", name: "JXP" }]);
+    const summarySorts = new Map<string, string>();
+    visit(parse(sent().query), {
+      Field(field) {
+        const sort = field.arguments?.find((arg) => arg.name.value === "sort")?.value;
+        if (field.alias && sort?.kind === Kind.STRING) summarySorts.set(field.alias.value, sort.value);
+      },
+    });
+
+    post.mockResolvedValue(single(rows(0)));
+    for (const [index, kind] of KIND_ORDER.entries()) {
+      await loadInboxPage({ id: "a", name: "JXP" }, { kind, page: 1, pageSize: 25 });
+      expect(summarySorts.get(kind)).toBe(sent(index + 1).variables.sort);
+    }
+  });
+
   it("limits every kind to the projects the given teams own, quoting each name", async () => {
     post.mockResolvedValue(answer(rows(0), rows(0), rows(0)));
 
     await loadInbox([{ id: "a", name: "JXP" }], { ownerTeams: ["payments-devs", 'odd "name", (team)'] });
 
-    const { variables } = post.mock.calls[0][1];
+    const { variables } = sent();
     const owner = 'project.ownerTeam=in=("payments-devs","odd \\"name\\", (team)")';
     expect(variables.waitingFilter).toBe(`lastJobStatus=='waitingApproval';${owner}`);
     expect(variables.failedFilter).toBe(`lastJobStatus=='failed';${owner}`);
@@ -133,9 +170,9 @@ describe("loadInbox", () => {
   });
 
   it("names the organizations it could not read instead of treating them as healthy", async () => {
-    post.mockImplementation(async (_url: string, body: any) =>
-      body.variables.orgId === "bad"
-        ? { isError: true, error: { message: "denied" } }
+    post.mockImplementation(async (body) =>
+      graphqlBody(body).variables.orgId === "bad"
+        ? failure("denied")
         : answer(rows(0), rows(1, ws("w1", "ok")), rows(0))
     );
 
@@ -156,8 +193,7 @@ describe("loadInbox", () => {
   });
 });
 
-const single = (workspace: any) => ({
-  isError: false,
+const single = (workspace: Rows) => ({
   data: { organization: { edges: [{ node: { workspace } }] } },
 });
 
@@ -169,7 +205,7 @@ describe("loadInboxPage", () => {
 
     const result = await loadInboxPage({ id: "a", name: "JXP" }, { kind: "failed", page: 3, pageSize: 25 });
 
-    const { variables, query } = post.mock.calls[0][1];
+    const { variables, query } = sent();
     expect(variables).toEqual({
       orgId: "a",
       first: "25",
@@ -197,8 +233,8 @@ describe("loadInboxPage", () => {
     await loadInboxPage(org, { kind: "waiting", page: 1, pageSize: 25 });
     await loadInboxPage(org, { kind: "drifted", page: 1, pageSize: 25 });
 
-    expect(post.mock.calls[0][1].variables.sort).toBe("+lastJobDate,+name");
-    expect(post.mock.calls[1][1].variables.sort).toBe("+driftFirstSeen,+name");
+    expect(sent().variables.sort).toBe("+lastJobDate,+name");
+    expect(sent(1).variables.sort).toBe("+driftFirstSeen,+name");
   });
 
   it("narrows to names containing the whole text, spaces and punctuation included", async () => {
@@ -206,7 +242,7 @@ describe("loadInboxPage", () => {
 
     await loadInboxPage({ id: "a", name: "JXP" }, { kind: "failed", page: 1, pageSize: 25, search: "gate way (eu)" });
 
-    expect(post.mock.calls[0][1].variables.filter).toBe("lastJobStatus=='failed';name=ini=\"*gate way (eu)*\"");
+    expect(sent().variables.filter).toBe("lastJobStatus=='failed';name=ini=\"*gate way (eu)*\"");
   });
 
   it("keeps to the projects the given teams own, and asks for nothing when there are none", async () => {
@@ -214,9 +250,7 @@ describe("loadInboxPage", () => {
     const org = { id: "a", name: "JXP" };
 
     await loadInboxPage(org, { kind: "failed", page: 1, pageSize: 25, scope: { ownerTeams: ["payments-devs"] } });
-    expect(post.mock.calls[0][1].variables.filter).toBe(
-      "lastJobStatus=='failed';project.ownerTeam=in=(\"payments-devs\")"
-    );
+    expect(sent().variables.filter).toBe("lastJobStatus=='failed';project.ownerTeam=in=(\"payments-devs\")");
 
     post.mockClear();
     const none = await loadInboxPage(org, { kind: "failed", page: 1, pageSize: 25, scope: { ownerTeams: [] } });
@@ -225,7 +259,7 @@ describe("loadInboxPage", () => {
   });
 
   it("fails the way the rest of the inbox does when the request fails", async () => {
-    post.mockResolvedValue({ isError: true, error: { message: "down" } });
+    post.mockResolvedValue(failure("down"));
 
     await expect(loadInboxPage({ id: "a", name: "JXP" }, { kind: "failed", page: 1, pageSize: 25 })).rejects.toThrow(
       "down"
@@ -242,7 +276,7 @@ describe("loadInboxCounts", () => {
     const counts = await loadInboxCounts({ id: "a", name: "JXP" });
 
     expect(counts).toEqual({ waiting: 2, failed: 10, drifted: 4, policy: 1 });
-    const { query, variables } = post.mock.calls[0][1];
+    const { query, variables } = sent();
     expect(query).not.toContain("lastJobDate");
     expect(query).toContain('first: "1"');
     expect(variables.failedFilter).toBe("lastJobStatus=='failed'");
@@ -253,7 +287,7 @@ describe("loadInboxCounts", () => {
 
     await loadInboxCounts({ id: "a", name: "JXP" }, null, "gate");
 
-    expect(post.mock.calls[0][1].variables.waitingFilter).toBe("lastJobStatus=='waitingApproval';name=ini=\"*gate*\"");
+    expect(sent().variables.waitingFilter).toBe("lastJobStatus=='waitingApproval';name=ini=\"*gate*\"");
   });
 });
 
@@ -261,9 +295,7 @@ describe("loadOrganizationCounts", () => {
   beforeEach(() => jest.resetAllMocks());
 
   it("counts each organization, and names the ones it could not read instead of treating them as quiet", async () => {
-    post
-      .mockResolvedValueOnce(answer(rows(1), rows(0), rows(0)))
-      .mockResolvedValueOnce({ isError: true, error: { message: "down" } });
+    post.mockResolvedValueOnce(answer(rows(1), rows(0), rows(0))).mockResolvedValueOnce(failure("down"));
 
     const result = await loadOrganizationCounts([
       { id: "a", name: "JXP" },
@@ -290,5 +322,32 @@ describe("loadOrganizationCounts", () => {
     await loadOrganizationCounts(Array.from({ length: 20 }, (_, index) => ({ id: `o${index}`, name: `Org ${index}` })));
 
     expect(peak).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("GraphQL failures", () => {
+  const org = { id: "a", name: "JXP" };
+
+  beforeEach(() => jest.resetAllMocks());
+
+  it("rejects a page and the counts with the GraphQL error's message", async () => {
+    post.mockResolvedValue(failure("boom"));
+
+    await expect(loadInboxPage(org, { kind: "failed", page: 1, pageSize: 25 })).rejects.toThrow(/^boom$/);
+    await expect(loadInboxCounts(org)).rejects.toThrow(/^boom$/);
+  });
+
+  it("fails rather than reading partial data next to errors", async () => {
+    post.mockResolvedValue({ ...single(rows(1, ws("w1", "gateway"))), ...failure("boom") });
+    await expect(loadInboxPage(org, { kind: "failed", page: 1, pageSize: 25 })).rejects.toThrow(/^boom$/);
+
+    post.mockResolvedValue({ ...answer(rows(1, ws("w1", "ledger-db")), rows(0), rows(0)), ...failure("boom") });
+    await expect(loadInboxCounts(org)).rejects.toThrow(/^boom$/);
+    const data = await loadInbox([org]);
+    expect(data).toEqual({
+      items: [],
+      counts: { waiting: 0, failed: 0, drifted: 0, policy: 0 },
+      failedOrganizations: ["JXP"],
+    });
   });
 });

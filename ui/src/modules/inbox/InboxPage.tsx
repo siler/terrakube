@@ -17,6 +17,7 @@ import { listOrganizationNames } from "@/modules/navigation/navigationService";
 import projectService from "@/modules/projects/projectService";
 import { shortAgo, shortDuration } from "@/modules/projects/projectHealth";
 import { inboxOrigin, rememberWorkspaceOrigin } from "@/modules/workspaces/workspaceOrigin";
+import { isOneOf } from "@/modules/utils/typeGuards";
 import { InboxCounts, InboxItem, InboxKind, KIND_ORDER, KIND_TITLES, totalCount } from "./inboxModel";
 import { confirmApprove, confirmApproveMany } from "./confirmApprove";
 import {
@@ -106,9 +107,7 @@ export default function InboxPage() {
   const search = params.get("q") ?? "";
   const page = positive(params.get("page"));
   const kindParam = params.get("kind");
-  const askedKind: InboxKind | null = (KIND_ORDER as string[]).includes(kindParam ?? "")
-    ? (kindParam as InboxKind)
-    : null;
+  const askedKind: InboxKind | null = isOneOf(KIND_ORDER, kindParam) ? kindParam : null;
   const [searchText, setSearchText] = useState(search);
 
   // The teams the person is in, read once and only when they ask for their own.

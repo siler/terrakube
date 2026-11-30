@@ -1,4 +1,5 @@
 import { matchSorter, rankings } from "match-sorter";
+import { isOneOf, isRecord } from "@/modules/utils/typeGuards";
 
 export type PaletteKind = "page" | "organization" | "project" | "workspace" | "action";
 
@@ -67,12 +68,12 @@ const KINDS: PaletteKind[] = ["page", "organization", "project", "workspace"];
 
 // Storage can be edited by anything running on the page, and an item is opened with navigate(item.to), so only an
 // address inside the app, with text for a title and a known kind, is accepted.
-function isSafeRecent(item: any): item is PaletteItem {
+function isSafeRecent(item: unknown): item is PaletteItem {
   return (
-    item &&
+    isRecord(item) &&
     typeof item.key === "string" &&
     typeof item.title === "string" &&
-    KINDS.includes(item.kind) &&
+    isOneOf(KINDS, item.kind) &&
     typeof item.to === "string" &&
     item.to.startsWith("/") &&
     !item.to.startsWith("//") &&
@@ -82,7 +83,7 @@ function isSafeRecent(item: any): item is PaletteItem {
 
 export function loadRecents(): PaletteItem[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    const parsed: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
     return Array.isArray(parsed) ? parsed.filter(isSafeRecent).slice(0, RECENT_LIMIT) : [];
   } catch {
     return [];

@@ -18,6 +18,9 @@ type Props = {
   organizations: { id: string; name: string }[];
 };
 
+const insideDialog = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('[role="dialog"]') !== null;
+
 const SEARCH_DEBOUNCE_MS = 200;
 // Searching every organization costs one request each, so a long list is searched only in the current one.
 const MAX_ORGANIZATIONS_SEARCHED = 12;
@@ -69,7 +72,7 @@ export default function CommandPalette({ organizations }: Props) {
           // Typing inside another dialog must not open the palette on top of it. Focus is trapped in an open dialog,
           // so where the key press comes from says whether one is open, which a modal that stays mounted after
           // closing never does.
-          const insideOtherDialog = !openRef.current && (event.target as Element | null)?.closest?.('[role="dialog"]');
+          const insideOtherDialog = !openRef.current && insideDialog(event.target);
           if (insideOtherDialog) return;
           event.preventDefault();
           if (openRef.current) close();
@@ -92,9 +95,7 @@ export default function CommandPalette({ organizations }: Props) {
       {
         // Where the key press comes from says whether a dialog is open: focus is trapped inside one. A modal that stays
         // mounted after closing is still in the page, so asking the page for any dialog would switch these off for good.
-        ignore: (event) =>
-          defaultKeybindingsHandlerIgnore(event) ||
-          (event.target as Element | null)?.closest?.('[role="dialog"]') != null,
+        ignore: (event) => defaultKeybindingsHandlerIgnore(event) || insideDialog(event.target),
       }
     );
     const onOpen = () => setOpen(true);
