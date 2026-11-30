@@ -4,7 +4,7 @@ import { listDriftChecks } from "../../driftService";
 import WorkspaceStates from "../WorkspaceStates";
 
 jest.mock("../../driftService");
-(listDriftChecks as jest.Mock).mockResolvedValue({ isError: false, data: [] });
+jest.mocked(listDriftChecks).mockResolvedValue({ isError: false, responseCode: 200, data: [] });
 
 type StatesWorkspace = React.ComponentProps<typeof WorkspaceStates>["workspace"];
 

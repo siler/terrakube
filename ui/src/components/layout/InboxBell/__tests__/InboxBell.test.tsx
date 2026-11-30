@@ -11,9 +11,9 @@ jest.mock("@/modules/inbox/inboxService", () => ({ loadInbox: jest.fn(), loadOrg
 jest.mock("@/hooks/useOrganizationName", () => ({ useOrganizationName: (id: string) => (id ? "aws" : undefined) }));
 jest.mock("@/modules/inbox/confirmApprove", () => ({ confirmApprove: jest.fn() }));
 
-const load = loadInbox as jest.Mock;
-const others = loadOrganizationCounts as jest.Mock;
-const organizations = listOrganizationNames as jest.Mock;
+const load = jest.mocked(loadInbox);
+const others = jest.mocked(loadOrganizationCounts);
+const organizations = jest.mocked(listOrganizationNames);
 
 const ORG = "3a130a1c-d96f-4f99-83b8-58d472567e3a";
 
@@ -203,7 +203,7 @@ describe("InboxBell", () => {
 
   it("ignores a slow answer for the organization the person has left", async () => {
     const OTHER = "9f2b1c3d-0000-4000-8000-000000000001";
-    let finishFirst: (value: unknown) => void = () => {};
+    let finishFirst: (value: InboxData) => void = () => {};
     load
       .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)))
       .mockResolvedValue(data([item("failed", "second")], { failed: 1 }));

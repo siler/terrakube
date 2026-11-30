@@ -1,16 +1,27 @@
 import { useSyncExternalStore } from "react";
+import { isOneOf, isRecord } from "@/modules/utils/typeGuards";
+
+const KINDS = ["list", "project", "inbox"] as const;
 
 /** Where a person was before opening a workspace, so the way back leads there and not always to the list. */
-export type WorkspaceOrigin = { kind: "list" | "project" | "inbox"; path: string };
+export type WorkspaceOrigin = { kind: (typeof KINDS)[number]; path: string };
 
 const KEY = "terrakube.workspaceOrigin";
 const listeners = new Set<() => void>();
 
 type Stored = { workspaceId: string; origin: WorkspaceOrigin };
 
+const isStored = (value: unknown): value is Stored =>
+  isRecord(value) &&
+  typeof value.workspaceId === "string" &&
+  isRecord(value.origin) &&
+  isOneOf(KINDS, value.origin.kind) &&
+  typeof value.origin.path === "string";
+
 function read(): Stored | null {
   try {
-    return JSON.parse(sessionStorage.getItem(KEY) ?? "null");
+    const stored: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
+    return isStored(stored) ? stored : null;
   } catch {
     return null;
   }

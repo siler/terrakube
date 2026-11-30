@@ -34,6 +34,14 @@ describe("workspaceOrigin", () => {
     expect(workspaceOriginOf("ws-1")).toBeNull();
   });
 
+  it("ignores a stored value of another shape", () => {
+    sessionStorage.setItem(
+      "terrakube.workspaceOrigin",
+      JSON.stringify({ workspaceId: "ws-1", origin: { kind: "elsewhere", path: "/x" } })
+    );
+    expect(workspaceOriginOf("ws-1")).toBeNull();
+  });
+
   it("renders without an origin, and does not crash, when storage cannot be read", () => {
     const spy = jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");

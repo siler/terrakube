@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import axiosInstance from "../../config/axiosConfig";
+import { isRecord, isUnknownArray, stringOrUndefined } from "@/modules/utils/typeGuards";
 
 export interface ProjectPermissionSet {
   manageProject: boolean;
@@ -25,6 +26,26 @@ const none: ProjectPermissionSet = {
   grantedThrough: [],
 };
 
+const flag = (value: unknown) => value === true;
+
+/** Reads the PermissionSet body; anything missing or malformed is denied. */
+export const parseProjectPermissions = (body: unknown): ProjectPermissionSet => {
+  const data = isRecord(body) ? body : {};
+  return {
+    manageProject: flag(data.manageProject),
+    manageWorkspace: flag(data.manageWorkspace),
+    manageState: flag(data.manageState),
+    manageJob: flag(data.manageJob),
+    planJob: flag(data.planJob),
+    approveJob: flag(data.approveJob),
+    managePolicies: flag(data.managePolicies),
+    grantedThrough: isUnknownArray(data.grantedThrough)
+      ? data.grantedThrough.filter((team): team is string => typeof team === "string")
+      : [],
+    accessLevel: stringOrUndefined(data.accessLevel),
+  };
+};
+
 /**
  * The current user's effective permissions on one project (organization team plus project access), resolved by
  * the API. Everything is false until loaded and on error, so the UI stays read-only.
@@ -46,21 +67,10 @@ export function useProjectPermissions(orgId?: string, projectId?: string) {
       new URL(window._env_.REACT_APP_TERRAKUBE_API_URL).origin
     }/access-token/v1/teams/permissions/organization/${orgId}/project/${projectId}`;
     axiosInstance
-      .get(url)
+      .get<unknown>(url)
       .then((response) => {
         if (cancelled) return;
-        const data = response.data ?? {};
-        setPermissions({
-          manageProject: data.manageProject ?? false,
-          manageWorkspace: data.manageWorkspace ?? false,
-          manageState: data.manageState ?? false,
-          manageJob: data.manageJob ?? false,
-          planJob: data.planJob ?? false,
-          approveJob: data.approveJob ?? false,
-          managePolicies: data.managePolicies ?? false,
-          grantedThrough: data.grantedThrough ?? [],
-          accessLevel: data.accessLevel ?? undefined,
-        });
+        setPermissions(parseProjectPermissions(response.data));
       })
       .catch(() => {
         // Keep the read-only defaults.

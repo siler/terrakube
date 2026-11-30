@@ -6,7 +6,7 @@ import ManagedInCodeBanner from "../ManagedInCodeBanner";
 expect.extend(toHaveNoViolations);
 
 jest.mock("@/modules/organizations/managedInCode");
-const managed = useManagedInCode as jest.Mock;
+const managed = jest.mocked(useManagedInCode);
 
 describe("ManagedInCodeBanner", () => {
   it("shows nothing for an organization that is not kept in code", () => {
