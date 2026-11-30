@@ -1,15 +1,18 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { axe, toHaveNoViolations } from "jest-axe";
+import type { ApiResponse } from "@/modules/api/types";
 import ProjectDelivery from "../ProjectDelivery";
+import type { Delivery } from "../deliveryStats";
 import projectService from "../projectService";
 
 expect.extend(toHaveNoViolations);
 
 jest.mock("../projectService", () => ({ __esModule: true, default: { getDelivery: jest.fn() } }));
-const getDelivery = projectService.getDelivery as jest.Mock;
+const getDelivery = jest.mocked(projectService.getDelivery);
 
-const delivery = (overrides = {}) => ({
+const delivery = (overrides: Partial<Delivery> = {}): ApiResponse<Delivery> => ({
   isError: false,
+  responseCode: 200,
   data: {
     runs: 184,
     succeededPercent: 94,
@@ -64,9 +67,16 @@ describe("ProjectDelivery", () => {
     render(<ProjectDelivery orgid="org" projectId="p1" />);
     await screen.findByText("184");
 
-    const figure = screen.getByText("Median run time").closest(".overview-figure") as HTMLElement;
+    const figure = screen.getByText("Median run time").closest(".overview-figure");
+    if (!(figure instanceof HTMLElement)) {
+      throw new Error("Expected the figure element to render");
+    }
     expect(figure).toHaveAttribute("tabindex", "0");
-    const described = document.getElementById(figure.getAttribute("aria-describedby") as string);
+    const describedId = figure.getAttribute("aria-describedby");
+    if (describedId === null) {
+      throw new Error("Expected the figure to name what describes it");
+    }
+    const described = document.getElementById(describedId);
     expect(described).toHaveTextContent("From a run starting to it finishing, so it includes any wait for approval.");
   });
 
@@ -76,7 +86,7 @@ describe("ProjectDelivery", () => {
     expect(await screen.findByText("No runs in this time.")).toBeInTheDocument();
     unmount();
 
-    getDelivery.mockResolvedValue({ isError: true });
+    getDelivery.mockResolvedValue({ isError: true, responseCode: 200 });
     render(<ProjectDelivery orgid="org" projectId="p1" />);
     expect(await screen.findByText("Not available right now.")).toBeInTheDocument();
   });

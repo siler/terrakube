@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import DisabledReason from "./DisabledReason";
 import { SettingsPageHeader } from "@/components/settings/SettingsPageHeader";
 import projectService, { ProjectCollection } from "./projectService";
+import { failureMessage, failureStatus } from "./requestFailure";
 
 type Props = {
   orgid: string;
@@ -55,9 +56,9 @@ export default function ProjectVariablesTab({ orgid, projectId, canManage }: Pro
       message.success("Collection attached to the project");
       setToAttach(undefined);
       load();
-    } catch (err: any) {
+    } catch (error: unknown) {
       message.error(
-        err?.response?.status === 403 ? "You need Manage Collections to attach a collection" : err?.message
+        failureStatus(error) === 403 ? "You need Manage Collections to attach a collection" : failureMessage(error)
       );
     } finally {
       setAttaching(false);
@@ -65,13 +66,16 @@ export default function ProjectVariablesTab({ orgid, projectId, canManage }: Pro
   };
 
   const detach = async (collection: ProjectCollection) => {
+    const referenceId = collection.referenceId;
+    // Only an attached collection is ever offered a detach, so the guard never fires in the UI.
+    if (!referenceId) return;
     try {
-      await projectService.detachCollectionFromProject(orgid, collection.id, collection.referenceId!);
+      await projectService.detachCollectionFromProject(orgid, collection.id, referenceId);
       message.success("Collection detached");
       load();
-    } catch (err: any) {
+    } catch (error: unknown) {
       message.error(
-        err?.response?.status === 403 ? "You need Manage Collections to detach a collection" : err?.message
+        failureStatus(error) === 403 ? "You need Manage Collections to detach a collection" : failureMessage(error)
       );
     }
   };

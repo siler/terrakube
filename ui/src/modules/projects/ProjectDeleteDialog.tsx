@@ -2,6 +2,7 @@ import { Alert, Input, Modal, Skeleton, Typography, message } from "antd";
 import { useEffect, useState } from "react";
 import projectService, { DeletePreflight } from "./projectService";
 import { deleteProjectWithContents } from "./projectDelete";
+import { failureReason, failureStatus } from "./requestFailure";
 
 type Props = {
   orgid: string;
@@ -27,10 +28,10 @@ const UNREAD: DeletePreflight = {
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
-function explain(error: any): string {
-  const status = error?.response?.status;
+function explain(error: unknown): string {
+  const status = failureStatus(error);
   if (status === 403 || status === 404) return "You do not have permission to remove everything this project contains.";
-  return error?.response?.data?.errors?.[0]?.detail ?? error?.message ?? "The project could not be deleted.";
+  return failureReason(error) ?? "The project could not be deleted.";
 }
 
 /** What deleting a project removes, and a way to do it in one go once the project name has been typed. */

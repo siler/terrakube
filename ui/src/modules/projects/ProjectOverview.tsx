@@ -1,6 +1,7 @@
 import { Alert, Button, Card, Select, Skeleton, Tooltip, Typography } from "antd";
 import { projectOrigin, rememberWorkspaceOrigin } from "@/modules/workspaces/workspaceOrigin";
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { ClockCircleOutlined, CloseCircleOutlined, SafetyOutlined } from "@ant-design/icons";
 import {
   Action,
@@ -55,8 +56,8 @@ function StatusLine({
 }) {
   const { label, tone } = describeWorkspace(workspace.lastJobStatus, workspace.policyComplianceStatus);
   // A policy violation is the one amber state that is not a clock: nothing is waiting, a rule is broken.
-  const badge =
-    label === "Non-compliant" ? { tone: "warning" as Tone, icon: <SafetyOutlined /> } : badgeForStatusTone(tone);
+  const badge: { tone: Tone; icon: ReactNode } =
+    label === "Non-compliant" ? { tone: "warning", icon: <SafetyOutlined /> } : badgeForStatusTone(tone);
   const remember = () => rememberWorkspaceOrigin(workspace.id, projectOrigin(orgid, projectId));
   return (
     <li className="overview-row">

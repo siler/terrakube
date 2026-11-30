@@ -22,7 +22,10 @@ describe("StatusPill", () => {
   it("is grey, not green or red, for a status that says nothing yet", () => {
     const { container } = render(<StatusPill tone="neutral">Not evaluated</StatusPill>);
 
-    const tag = container.querySelector(".tk-status-tag") as HTMLElement;
+    const tag = container.querySelector(".tk-status-tag");
+    if (!(tag instanceof HTMLElement)) {
+      throw new Error("Expected the status tag to render");
+    }
     expect(tag.style.getPropertyValue("--status-color")).toBe("");
   });
 

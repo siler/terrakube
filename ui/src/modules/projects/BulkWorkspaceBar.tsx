@@ -6,6 +6,7 @@ import projectService, { OrganizationTemplate } from "./projectService";
 import DisabledReason from "./DisabledReason";
 import { notifyProjectChanged } from "./projectEvents";
 import MoveImpact from "./MoveImpact";
+import { failureReason } from "./requestFailure";
 import {
   BulkOutcome,
   WaitingRun,
@@ -91,9 +92,9 @@ export default function BulkWorkspaceBar({
     let current = true;
     findWaitingRuns(orgid, selectedIds)
       .then((runs) => current && setWaiting(runs))
-      .catch((err) => {
+      .catch((error: unknown) => {
         if (!current) return;
-        message.error(err?.message ?? "Runs waiting for approval could not be listed");
+        message.error(failureReason(error) ?? "Runs waiting for approval could not be listed");
         setApproveOpen(false);
       });
     return () => {
