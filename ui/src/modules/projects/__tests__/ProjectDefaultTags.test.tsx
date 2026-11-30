@@ -13,13 +13,17 @@ jest.mock("../projectService", () => ({
   },
 }));
 
-const service = projectService as jest.Mocked<typeof projectService>;
+const listDefaults = jest.mocked(projectService.listProjectDefaultTags);
+const listTags = jest.mocked(projectService.listOrganizationTags);
+const addTag = jest.mocked(projectService.addProjectDefaultTag);
+const removeTag = jest.mocked(projectService.removeProjectDefaultTag);
+const applyTags = jest.mocked(projectService.applyProjectDefaultTags);
 
 describe("ProjectDefaultTags", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    service.listProjectDefaultTags.mockResolvedValue([{ id: "pt1", tagId: "t1", value: "prod" }]);
-    service.listOrganizationTags.mockResolvedValue([
+    listDefaults.mockResolvedValue([{ id: "pt1", tagId: "t1", value: "prod" }]);
+    listTags.mockResolvedValue([
       { id: "t1", name: "env" },
       { id: "t2", name: "team" },
     ]);
@@ -32,7 +36,7 @@ describe("ProjectDefaultTags", () => {
   });
 
   it("adds a tag that is not already a default", async () => {
-    service.addProjectDefaultTag.mockResolvedValue(undefined);
+    addTag.mockResolvedValue(undefined);
     render(<ProjectDefaultTags orgid="org" projectId="p1" canManage />);
     await screen.findByText("env: prod");
 
@@ -42,7 +46,7 @@ describe("ProjectDefaultTags", () => {
     fireEvent.change(screen.getByLabelText("Tag value"), { target: { value: "payments" } });
     fireEvent.click(screen.getByRole("button", { name: "Add tag" }));
 
-    await waitFor(() => expect(service.addProjectDefaultTag).toHaveBeenCalledWith("org", "p1", "t2", "payments"));
+    await waitFor(() => expect(addTag).toHaveBeenCalledWith("org", "p1", "t2", "payments"));
   });
 
   it("is read only without permission", async () => {
@@ -54,19 +58,19 @@ describe("ProjectDefaultTags", () => {
   });
 
   it("shows the impact of applying to existing workspaces before changing anything", async () => {
-    service.applyProjectDefaultTags.mockResolvedValue({ workspaces: 10, workspacesChanged: 4, tagsAdded: 4 });
+    applyTags.mockResolvedValue({ workspaces: 10, workspacesChanged: 4, tagsAdded: 4 });
     render(<ProjectDefaultTags orgid="org" projectId="p1" canManage />);
     await screen.findByText("env: prod");
 
     fireEvent.click(screen.getByRole("button", { name: "Apply to existing workspaces" }));
 
     expect(await screen.findByText(/4 tags will be added to 4 of 10 workspaces/)).toBeInTheDocument();
-    expect(service.applyProjectDefaultTags).toHaveBeenCalledTimes(1);
-    expect(service.applyProjectDefaultTags).toHaveBeenCalledWith("org", "p1", true);
+    expect(applyTags).toHaveBeenCalledTimes(1);
+    expect(applyTags).toHaveBeenCalledWith("org", "p1", true);
   });
 
   it("applies after confirmation", async () => {
-    service.applyProjectDefaultTags
+    applyTags
       .mockResolvedValueOnce({ workspaces: 2, workspacesChanged: 1, tagsAdded: 1 })
       .mockResolvedValueOnce({ workspaces: 2, workspacesChanged: 1, tagsAdded: 1 });
     render(<ProjectDefaultTags orgid="org" projectId="p1" canManage />);
@@ -75,22 +79,22 @@ describe("ProjectDefaultTags", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply to existing workspaces" }));
     fireEvent.click(await screen.findByRole("button", { name: "Apply" }));
 
-    await waitFor(() => expect(service.applyProjectDefaultTags).toHaveBeenLastCalledWith("org", "p1", false));
+    await waitFor(() => expect(applyTags).toHaveBeenLastCalledWith("org", "p1", false));
   });
 
   it("keeps a tag on screen when removing it fails", async () => {
-    service.removeProjectDefaultTag.mockRejectedValue(new Error("refused"));
+    removeTag.mockRejectedValue(new Error("refused"));
     render(<ProjectDefaultTags orgid="org" projectId="p1" canManage />);
     await screen.findByText("env: prod");
 
     fireEvent.click(screen.getByLabelText("Close"));
 
-    await waitFor(() => expect(service.removeProjectDefaultTag).toHaveBeenCalledWith("org", "p1", "pt1"));
+    await waitFor(() => expect(removeTag).toHaveBeenCalledWith("org", "p1", "pt1"));
     expect(screen.getByText("env: prod")).toBeInTheDocument();
   });
 
   it("reports a failure of the confirmed apply instead of leaving the dialog hanging", async () => {
-    service.applyProjectDefaultTags
+    applyTags
       .mockResolvedValueOnce({ workspaces: 2, workspacesChanged: 1, tagsAdded: 1 })
       .mockRejectedValueOnce({ response: { status: 404 } });
     render(<ProjectDefaultTags orgid="org" projectId="p1" canManage />);
@@ -104,7 +108,7 @@ describe("ProjectDefaultTags", () => {
 
   it("adds a tag once however many times Add tag is pressed", async () => {
     let finish: () => void = () => undefined;
-    service.addProjectDefaultTag.mockReturnValue(
+    addTag.mockReturnValue(
       new Promise<void>((resolve) => {
         finish = resolve;
       })
@@ -119,6 +123,6 @@ describe("ProjectDefaultTags", () => {
     fireEvent.click(add);
     finish();
 
-    await waitFor(() => expect(service.addProjectDefaultTag).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(addTag).toHaveBeenCalledTimes(1));
   });
 });

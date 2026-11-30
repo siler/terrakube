@@ -1,26 +1,34 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
-import projectService from "../projectService";
+import type { ApiResponse } from "@/modules/api/types";
+import projectService, { type ProjectSummaryModel, type ProjectWorkspaceBrief } from "../projectService";
 import ProjectOverview from "../ProjectOverview";
 
 jest.mock("../projectService", () => ({
   __esModule: true,
   default: { listAttentionWorkspaces: jest.fn(), listRecentWorkspaces: jest.fn(), getDelivery: jest.fn() },
 }));
-const recentList = projectService.listRecentWorkspaces as jest.Mock;
-const deliveryOf = projectService.getDelivery as jest.Mock;
-const attentionList = projectService.listAttentionWorkspaces as jest.Mock;
+const recentList = jest.mocked(projectService.listRecentWorkspaces);
+const deliveryOf = jest.mocked(projectService.getDelivery);
+const attentionList = jest.mocked(projectService.listAttentionWorkspaces);
 
-const renderOverview = (props: any) =>
+type OverviewProps = ComponentProps<typeof ProjectOverview>;
+
+// Every test passes a summary and onOpenTab; tests that leave loading out read it as false, as the page does.
+const renderOverview = ({
+  loading = false,
+  ...props
+}: Partial<Omit<OverviewProps, "summary" | "onOpenTab">> & Pick<OverviewProps, "summary" | "onOpenTab">) =>
   render(
     <MemoryRouter>
-      <ProjectOverview orgid="org" {...props} />
+      <ProjectOverview orgid="org" loading={loading} {...props} />
     </MemoryRouter>
   );
 import { getLandingTab, resolveLandingTab, setLandingTab } from "../projectLandingTab";
 import { sectionForTab } from "../projectNav";
 
-const summary = {
+const summary: ProjectSummaryModel = {
   id: "p1",
   name: "Payments",
   workspaceCount: 5,
@@ -96,15 +104,16 @@ describe("ProjectOverview", () => {
     localStorage.clear();
     attentionList.mockReset();
     recentList.mockReset();
-    attentionList.mockResolvedValue({ isError: false, data: [] });
-    recentList.mockResolvedValue({ isError: false, data: [] });
+    attentionList.mockResolvedValue({ isError: false, responseCode: 200, data: [] });
+    recentList.mockResolvedValue({ isError: false, responseCode: 200, data: [] });
     deliveryOf.mockReset();
-    deliveryOf.mockResolvedValue({ isError: true });
+    deliveryOf.mockResolvedValue({ isError: true, responseCode: 200 });
   });
 
   it("shows the delivery numbers of the project", async () => {
     deliveryOf.mockResolvedValue({
       isError: false,
+      responseCode: 200,
       data: { runs: 12, succeededPercent: 90, medianApproveMs: 600_000, medianRunMs: 1_800_000, partial: false },
     });
     renderOverview({ summary, onOpenTab: jest.fn() });
@@ -214,7 +223,7 @@ describe("ProjectOverview", () => {
   });
 
   it("says the attention list could not be loaded instead of saying nothing needs attention", async () => {
-    attentionList.mockResolvedValue({ isError: true, data: [] });
+    attentionList.mockResolvedValue({ isError: true, responseCode: 200 });
     renderOverview({ summary: { ...summary, attentionCount: 2 }, loading: false, onOpenTab: jest.fn() });
 
     expect(await screen.findByText("2 need attention, but the list could not be loaded.")).toBeInTheDocument();
@@ -222,7 +231,7 @@ describe("ProjectOverview", () => {
   });
 
   it("does not say nothing needs attention while the list is still loading", () => {
-    attentionList.mockReturnValue(new Promise(() => undefined));
+    attentionList.mockReturnValue(new Promise<ApiResponse<ProjectWorkspaceBrief[]>>(() => undefined));
     renderOverview({ summary: { ...summary, attentionCount: 2 }, loading: false, onOpenTab: jest.fn() });
 
     expect(screen.queryByText("Nothing needs attention.")).not.toBeInTheDocument();
@@ -232,6 +241,7 @@ describe("ProjectOverview", () => {
     const onOpenTab = jest.fn();
     attentionList.mockResolvedValue({
       isError: false,
+      responseCode: 200,
       data: [
         { id: "w1", name: "network", lastJobStatus: "failed", lastJobDate: new Date().toISOString() },
         { id: "w2", name: "database", lastJobStatus: "completed", policyComplianceStatus: "NON_COMPLIANT" },
@@ -259,6 +269,7 @@ describe("ProjectOverview", () => {
   it("shows recent activity with friendly status names", async () => {
     recentList.mockResolvedValue({
       isError: false,
+      responseCode: 200,
       data: [
         { id: "w3", name: "gateway-us", lastJobStatus: "completed", lastJobDate: new Date().toISOString() },
         { id: "w4", name: "fraud-rules", lastJobStatus: "waitingApproval" },
@@ -271,6 +282,19 @@ describe("ProjectOverview", () => {
     const recent = within(screen.getByLabelText("Recent activity"));
     expect(recent.getByText(/Applied/)).toBeInTheDocument();
     expect(recent.getByText(/Waiting approval/)).toBeInTheDocument();
+  });
+
+  it("shows Unknown for a workspace whose last run status the API does not know", async () => {
+    // The API sends a null status here; the service passes it on unset, and both read as Unknown.
+    recentList.mockResolvedValue({
+      isError: false,
+      responseCode: 200,
+      data: [{ id: "w5", name: "fresh-workspace" }],
+    });
+
+    renderOverview({ summary, loading: false, onOpenTab: jest.fn() });
+
+    expect(await screen.findByText("Unknown")).toBeInTheDocument();
   });
 
   it("never draws counts that could not be loaded, and offers a retry", () => {
@@ -305,6 +329,7 @@ describe("ProjectOverview", () => {
     it("sends a status chip to the runs of that workspace", async () => {
       attentionList.mockResolvedValue({
         isError: false,
+        responseCode: 200,
         data: [{ id: "w1", name: "network", lastJobStatus: "failed" }],
       });
 
@@ -320,7 +345,7 @@ describe("ProjectOverview", () => {
 
 describe("an empty project", () => {
   it("offers to create or move in a workspace", () => {
-    recentList.mockResolvedValue({ isError: false, data: [] });
+    recentList.mockResolvedValue({ isError: false, responseCode: 200, data: [] });
     const onOpenTab = jest.fn();
 
     renderOverview({
@@ -337,7 +362,7 @@ describe("an empty project", () => {
   });
 
   it("disables both actions, with the reason, for someone who may not use them", () => {
-    recentList.mockResolvedValue({ isError: false, data: [] });
+    recentList.mockResolvedValue({ isError: false, responseCode: 200, data: [] });
     const onOpenTab = jest.fn();
 
     renderOverview({
@@ -354,8 +379,8 @@ describe("an empty project", () => {
   });
 
   it("shows no call to action when the project has workspaces", () => {
-    recentList.mockResolvedValue({ isError: false, data: [] });
-    attentionList.mockResolvedValue({ isError: false, data: [] });
+    recentList.mockResolvedValue({ isError: false, responseCode: 200, data: [] });
+    attentionList.mockResolvedValue({ isError: false, responseCode: 200, data: [] });
 
     renderOverview({ summary, onOpenTab: jest.fn() });
 

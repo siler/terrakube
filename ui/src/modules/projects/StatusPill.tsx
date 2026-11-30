@@ -28,12 +28,9 @@ export default function StatusPill({
   icon?: boolean;
 }) {
   const { color, icon: toneIcon } = TONES[tone];
+  const style: CSSProperties & { "--status-color"?: string } = { "--status-color": color, margin: 0 };
   return (
-    <Tag
-      icon={icon ? toneIcon : undefined}
-      className="tk-status-tag"
-      style={{ "--status-color": color, margin: 0 } as CSSProperties}
-    >
+    <Tag icon={icon ? toneIcon : undefined} className="tk-status-tag" style={style}>
       {children}
     </Tag>
   );

@@ -1,4 +1,6 @@
 import { render, screen } from "@testing-library/react";
+import type { ApiResponse } from "@/modules/api/types";
+import type { ProjectTeams } from "../projectAccessService";
 import projectService from "../projectService";
 import MoveImpact from "../MoveImpact";
 
@@ -13,28 +15,41 @@ jest.mock("../projectService", () => ({
   },
 }));
 
-const service = projectService as jest.Mocked<typeof projectService>;
+const listTeams = jest.mocked(projectService.listProjectTeams);
+const listPolicySets = jest.mocked(projectService.listProjectPolicySets);
+const listCollections = jest.mocked(projectService.listCollectionsForProject);
+const listDefaultTags = jest.mocked(projectService.listProjectDefaultTags);
+const listOrganizationTags = jest.mocked(projectService.listOrganizationTags);
 
-// The service returns richer types than these tests need, so the stubs are cast once, here.
-const ok = (data: unknown) => ({ isError: false, data }) as never;
+const ok = <T,>(data: T): ApiResponse<T> => ({ isError: false, responseCode: 200, data });
+
+// MoveImpact only reads the team's name; the rest of the access row is the service's full shape.
+const team = (name: string): ProjectTeams["teams"][number] => ({
+  id: name,
+  name,
+  role: "custom",
+  manageWorkspace: false,
+  manageState: false,
+  manageJob: false,
+  planJob: false,
+  approveJob: false,
+  destroyJob: true,
+});
 
 describe("MoveImpact", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    service.listOrganizationTags.mockResolvedValue([{ id: "t1", name: "env" }]);
-    service.listProjectDefaultTags.mockImplementation(async (_org, project) =>
+    listOrganizationTags.mockResolvedValue([{ id: "t1", name: "env" }]);
+    listDefaultTags.mockImplementation(async (_org, project) =>
       project === "target" ? [{ id: "x", tagId: "t1", value: "prod" }] : []
     );
-    service.listProjectTeams.mockImplementation(async (_org, project) =>
+    listTeams.mockImplementation(async (_org, project) =>
       ok({
-        teams:
-          project === "target"
-            ? [{ name: "payments-devs" }, { name: "shared" }]
-            : [{ name: "platform" }, { name: "shared" }],
+        teams: project === "target" ? [team("payments-devs"), team("shared")] : [team("platform"), team("shared")],
         restricted: false,
       })
     );
-    service.listProjectPolicySets.mockImplementation(async (_org, project) =>
+    listPolicySets.mockImplementation(async (_org, project) =>
       ok(
         project === "target"
           ? [
@@ -49,7 +64,7 @@ describe("MoveImpact", () => {
           : [{ id: "g", name: "baseline", enforcementLevel: "HARD_MANDATORY", global: true, attachedToProject: false }]
       )
     );
-    service.listCollectionsForProject.mockImplementation(async (_org, project) =>
+    listCollections.mockImplementation(async (_org, project) =>
       ok(
         project === "target"
           ? [{ id: "c1", name: "payments-common", priority: 1, variableCount: 2, referenceId: "r" }]
@@ -79,7 +94,7 @@ describe("MoveImpact", () => {
   });
 
   it("does not claim access changes when the team lists cannot be read", async () => {
-    service.listProjectTeams.mockResolvedValue({ isError: true, data: undefined } as never);
+    listTeams.mockResolvedValue({ isError: true, responseCode: 200 });
 
     render(
       <MoveImpact
@@ -96,7 +111,7 @@ describe("MoveImpact", () => {
   });
 
   it("does not claim access changes when some teams are hidden from the caller", async () => {
-    service.listProjectTeams.mockResolvedValue(ok({ teams: [{ name: "visible" }], restricted: true }));
+    listTeams.mockResolvedValue(ok({ teams: [team("visible")], restricted: true }));
 
     render(
       <MoveImpact
@@ -123,14 +138,14 @@ describe("MoveImpact", () => {
     );
 
     expect(await screen.findByText(/2 teams gain access \(payments-devs, shared\)/)).toBeInTheDocument();
-    expect(service.listProjectTeams).not.toHaveBeenCalledWith("org", "source");
+    expect(listTeams).not.toHaveBeenCalledWith("org", "source");
   });
 
   it("says when nothing changes", async () => {
-    service.listProjectTeams.mockResolvedValue(ok({ teams: [], restricted: false }));
-    service.listProjectPolicySets.mockResolvedValue(ok([]));
-    service.listCollectionsForProject.mockResolvedValue(ok([]));
-    service.listProjectDefaultTags.mockResolvedValue([]);
+    listTeams.mockResolvedValue(ok({ teams: [], restricted: false }));
+    listPolicySets.mockResolvedValue(ok([]));
+    listCollections.mockResolvedValue(ok([]));
+    listDefaultTags.mockResolvedValue([]);
 
     render(
       <MoveImpact
@@ -146,10 +161,10 @@ describe("MoveImpact", () => {
   });
 
   it("does not claim nothing changes when a lookup failed", async () => {
-    service.listProjectPolicySets.mockResolvedValue({ isError: true, data: [] } as never);
-    service.listCollectionsForProject.mockResolvedValue({ isError: true, data: [] } as never);
-    service.listProjectDefaultTags.mockRejectedValue(new Error("boom"));
-    service.listProjectTeams.mockResolvedValue(ok({ teams: [], restricted: false }));
+    listPolicySets.mockResolvedValue({ isError: true, responseCode: 200 });
+    listCollections.mockResolvedValue({ isError: true, responseCode: 200 });
+    listDefaultTags.mockRejectedValue(new Error("boom"));
+    listTeams.mockResolvedValue(ok({ teams: [], restricted: false }));
     render(
       <MoveImpact
         orgid="org"

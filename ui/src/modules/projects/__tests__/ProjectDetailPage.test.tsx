@@ -1,8 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import projectService from "../projectService";
+import type { ApiResponse } from "@/modules/api/types";
+import type { OrgPermissionSet } from "@/modules/permissions/useOrgPermissions";
+import type { ProjectPermissionSet } from "@/modules/permissions/useProjectPermissions";
 import { useManagedInCode } from "@/modules/organizations/managedInCode";
+import projectService, { type ProjectDetails, type ProjectSummaryModel } from "../projectService";
 import ProjectDetailPage from "../ProjectDetailPage";
 
 jest.mock("@/modules/organizations/managedInCode", () => ({ useManagedInCode: jest.fn(() => null) }));
@@ -15,11 +18,11 @@ jest.mock("../projectService", () => ({
     listOrganizationTemplates: jest.fn(),
   },
 }));
-let mockOrgPermissions: any;
+let mockOrgPermissions: Partial<OrgPermissionSet> = {};
 jest.mock("@/modules/permissions/useOrgPermissions", () => ({
   useOrgPermissions: () => ({ permissions: mockOrgPermissions }),
 }));
-let mockProjectPermissions: any;
+let mockProjectPermissions: Partial<ProjectPermissionSet> = {};
 jest.mock("@/modules/permissions/useProjectPermissions", () => ({
   useProjectPermissions: () => ({ permissions: mockProjectPermissions, loading: false }),
 }));
@@ -45,7 +48,10 @@ jest.mock("../ProjectDeleteDialog", () => ({
 }));
 jest.mock("../ProjectOverview", () => ({ __esModule: true, default: () => <div>overview content</div> }));
 
-const service = projectService as jest.Mocked<typeof projectService>;
+const getProject = jest.mocked(projectService.getProject);
+const getProjectSummary = jest.mocked(projectService.getProjectSummary);
+const updateProject = jest.mocked(projectService.updateProject);
+const listOrganizationTemplates = jest.mocked(projectService.listOrganizationTemplates);
 
 function Where() {
   return <div data-testid="where">{useLocation().pathname}</div>;
@@ -69,9 +75,48 @@ function renderAt(path: string) {
   );
 }
 
-const project = (overrides = {}) => ({
+const project = (overrides: Partial<ProjectDetails> = {}): ApiResponse<ProjectDetails> => ({
   isError: false,
-  data: { id: "p1", name: "payments-prod", description: "Card processing", ...overrides },
+  responseCode: 200,
+  data: {
+    id: "p1",
+    name: "payments-prod",
+    description: "Card processing",
+    landingTab: undefined,
+    organizationLandingTab: undefined,
+    defaultTerraformVersion: undefined,
+    defaultExecutionMode: undefined,
+    defaultTemplate: undefined,
+    ownerTeam: undefined,
+    organizationExecutionMode: undefined,
+    ...overrides,
+  },
+});
+
+// The whole model, since the page reads many of its counts through the header and the overview.
+const summaryOf = (overrides: Partial<ProjectSummaryModel> = {}): ProjectSummaryModel => ({
+  id: "p1",
+  name: "payments-prod",
+  workspaceCount: 3,
+  completedCount: 0,
+  failedCount: 0,
+  runningCount: 0,
+  queuedCount: 0,
+  waitingApprovalCount: 0,
+  neverRunCount: 0,
+  nonCompliantCount: 0,
+  hardViolationCount: 0,
+  softViolationCount: 0,
+  compliantCount: 0,
+  exemptedCount: 0,
+  lockedCount: 0,
+  attentionCount: 0,
+  cliDrivenCount: 0,
+  vcsDrivenCount: 0,
+  noRunStatusCount: 0,
+  queuedJobCount: 0,
+  teamCount: 0,
+  ...overrides,
 });
 
 describe("ProjectDetailPage", () => {
@@ -90,10 +135,10 @@ describe("ProjectDetailPage", () => {
       grantedThrough: ["payments-devs"],
       accessLevel: "write",
     };
-    service.getProject.mockResolvedValue(project() as never);
-    service.getProjectSummary.mockResolvedValue({ isError: false, data: { id: "p1", workspaceCount: 3 } } as never);
-    service.updateProject.mockResolvedValue(undefined);
-    service.listOrganizationTemplates.mockResolvedValue([
+    getProject.mockResolvedValue(project());
+    getProjectSummary.mockResolvedValue({ isError: false, responseCode: 200, data: summaryOf() });
+    updateProject.mockResolvedValue(undefined);
+    listOrganizationTemplates.mockResolvedValue([
       { id: "t-plan", name: "Plan", planOnly: true },
       { id: "t-apply", name: "Plan and apply", planOnly: false },
     ]);
@@ -149,7 +194,7 @@ describe("ProjectDetailPage", () => {
   });
 
   it("sends a bare address to the saved landing tab once, and leaves explicit addresses alone", async () => {
-    service.getProject.mockResolvedValue(project({ landingTab: "workspaces" }) as never);
+    getProject.mockResolvedValue(project({ landingTab: "workspaces" }));
 
     renderAt("/organizations/org/projects/p1");
 
@@ -160,7 +205,7 @@ describe("ProjectDetailPage", () => {
   });
 
   it("does not redirect when the address already names a section", async () => {
-    service.getProject.mockResolvedValue(project({ landingTab: "workspaces" }) as never);
+    getProject.mockResolvedValue(project({ landingTab: "workspaces" }));
 
     renderAt("/organizations/org/projects/p1/policies");
 
@@ -170,7 +215,7 @@ describe("ProjectDetailPage", () => {
 
   it("uses the person's own choice over the project's", async () => {
     localStorage.setItem("terrakube-project-landing-tab", "teams");
-    service.getProject.mockResolvedValue(project({ landingTab: "workspaces" }) as never);
+    getProject.mockResolvedValue(project({ landingTab: "workspaces" }));
 
     renderAt("/organizations/org/projects/p1");
 
@@ -179,12 +224,12 @@ describe("ProjectDetailPage", () => {
 
   describe("settings", () => {
     it("saves the defaults for new workspaces and clears them when set back to the organization default", async () => {
-      service.getProject.mockResolvedValue(
+      getProject.mockResolvedValue(
         project({
           defaultTerraformVersion: "1.9.8",
           defaultExecutionMode: "local",
           organizationExecutionMode: "remote",
-        }) as never
+        })
       );
       renderAt("/organizations/org/projects/p1/settings");
 
@@ -194,8 +239,8 @@ describe("ProjectDetailPage", () => {
       fireEvent.change(version, { target: { value: "" } });
       fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
 
-      await waitFor(() => expect(service.updateProject).toHaveBeenCalled());
-      expect(service.updateProject).toHaveBeenCalledWith(
+      await waitFor(() => expect(updateProject).toHaveBeenCalled());
+      expect(updateProject).toHaveBeenCalledWith(
         "org",
         "p1",
         expect.objectContaining({ defaultTerraformVersion: null, defaultExecutionMode: "local" })
@@ -203,7 +248,7 @@ describe("ProjectDetailPage", () => {
     });
 
     it("saves the default template, and clears it when set back to no default", async () => {
-      service.getProject.mockResolvedValue(project({ defaultTemplate: "t-apply" }) as never);
+      getProject.mockResolvedValue(project({ defaultTemplate: "t-apply" }));
       renderAt("/organizations/org/projects/p1/settings");
 
       await screen.findByLabelText("Terraform version");
@@ -211,43 +256,39 @@ describe("ProjectDetailPage", () => {
       expect(screen.getAllByText("Defaulted from project").length).toBeGreaterThan(0);
       fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
 
-      await waitFor(() => expect(service.updateProject).toHaveBeenCalled());
-      expect(service.updateProject).toHaveBeenCalledWith(
-        "org",
-        "p1",
-        expect.objectContaining({ defaultTemplate: "t-apply" })
-      );
+      await waitFor(() => expect(updateProject).toHaveBeenCalled());
+      expect(updateProject).toHaveBeenCalledWith("org", "p1", expect.objectContaining({ defaultTemplate: "t-apply" }));
     });
 
     it("is read-only, with a notice, when the organization is kept in code and says so", async () => {
-      (useManagedInCode as jest.Mock).mockReturnValue({ repository: "https://github.com/example/x", readOnly: true });
+      jest.mocked(useManagedInCode).mockReturnValue({ repository: "https://github.com/example/x", readOnly: true });
       renderAt("/organizations/org/projects/p1/settings");
 
       expect(await screen.findByText(/These settings are read-only here/)).toBeInTheDocument();
       expect(await screen.findByLabelText("Terraform version")).toBeDisabled();
       expect(screen.getByLabelText("Owner")).toBeDisabled();
-      (useManagedInCode as jest.Mock).mockReturnValue(null);
+      jest.mocked(useManagedInCode).mockReturnValue(null);
     });
 
     it("only warns when the organization is kept in code without locking the screens", async () => {
-      (useManagedInCode as jest.Mock).mockReturnValue({ repository: "https://github.com/example/x", readOnly: false });
+      jest.mocked(useManagedInCode).mockReturnValue({ repository: "https://github.com/example/x", readOnly: false });
       renderAt("/organizations/org/projects/p1/settings");
 
       expect(await screen.findByText(/Edits here are reverted on the next apply/)).toBeInTheDocument();
       expect(await screen.findByLabelText("Terraform version")).toBeEnabled();
-      (useManagedInCode as jest.Mock).mockReturnValue(null);
+      jest.mocked(useManagedInCode).mockReturnValue(null);
     });
 
     it("saves the owner team trimmed, and clears it when emptied", async () => {
-      service.getProject.mockResolvedValue(project({ ownerTeam: "payments-devs" }) as never);
+      getProject.mockResolvedValue(project({ ownerTeam: "payments-devs" }));
       renderAt("/organizations/org/projects/p1/settings");
 
       const owner = await screen.findByLabelText("Owner");
       await waitFor(() => expect(owner).toHaveValue("payments-devs"));
       fireEvent.change(owner, { target: { value: "  web-platform " } });
       fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-      await waitFor(() => expect(service.updateProject).toHaveBeenCalled());
-      expect(service.updateProject).toHaveBeenLastCalledWith(
+      await waitFor(() => expect(updateProject).toHaveBeenCalled());
+      expect(updateProject).toHaveBeenLastCalledWith(
         "org",
         "p1",
         expect.objectContaining({ ownerTeam: "web-platform" })
@@ -255,8 +296,8 @@ describe("ProjectDetailPage", () => {
 
       fireEvent.change(owner, { target: { value: "" } });
       fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-      await waitFor(() => expect(service.updateProject).toHaveBeenCalledTimes(2));
-      expect(service.updateProject).toHaveBeenLastCalledWith("org", "p1", expect.objectContaining({ ownerTeam: null }));
+      await waitFor(() => expect(updateProject).toHaveBeenCalledTimes(2));
+      expect(updateProject).toHaveBeenLastCalledWith("org", "p1", expect.objectContaining({ ownerTeam: null }));
     });
 
     it("sends no template when none is set", async () => {
@@ -265,16 +306,12 @@ describe("ProjectDetailPage", () => {
       await screen.findByLabelText("Terraform version");
       fireEvent.click(await screen.findByRole("button", { name: "Save settings" }));
 
-      await waitFor(() => expect(service.updateProject).toHaveBeenCalled());
-      expect(service.updateProject).toHaveBeenCalledWith(
-        "org",
-        "p1",
-        expect.objectContaining({ defaultTemplate: null })
-      );
+      await waitFor(() => expect(updateProject).toHaveBeenCalled());
+      expect(updateProject).toHaveBeenCalledWith("org", "p1", expect.objectContaining({ defaultTemplate: null }));
     });
 
     it("says where the execution mode comes from when the project sets none", async () => {
-      service.getProject.mockResolvedValue(project({ organizationExecutionMode: "remote" }) as never);
+      getProject.mockResolvedValue(project({ organizationExecutionMode: "remote" }));
 
       renderAt("/organizations/org/projects/p1/settings");
 

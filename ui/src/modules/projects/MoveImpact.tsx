@@ -72,7 +72,7 @@ export default function MoveImpact({ orgid, sourceProjectId, targetProjectId, ta
         ? loadFacts(orgid, sourceProjectId)
         : Promise.resolve({
             facts: NO_FACTS,
-            known: { teams: true, policies: true, collections: true, tags: true } as Known,
+            known: { teams: true, policies: true, collections: true, tags: true },
           }),
       loadFacts(orgid, targetProjectId),
       projectService.listOrganizationTags(orgid).catch(() => []),

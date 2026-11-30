@@ -12,7 +12,8 @@ jest.mock("../projectService", () => ({
   },
 }));
 
-const list = projectService.listCollectionsForProject as jest.Mock;
+const list = jest.mocked(projectService.listCollectionsForProject);
+const attach = jest.mocked(projectService.attachCollectionToProject);
 
 const collections = [
   { id: "c1", name: "Shared tags", priority: 10, variableCount: 3, referenceId: "r1" },
@@ -22,7 +23,7 @@ const collections = [
 describe("ProjectVariablesTab", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    list.mockResolvedValue({ isError: false, data: collections });
+    list.mockResolvedValue({ isError: false, responseCode: 200, data: collections });
   });
 
   it("lists only the collections attached to the project", async () => {
@@ -50,7 +51,7 @@ describe("ProjectVariablesTab", () => {
   });
 
   it("attaches a collection that is not yet attached", async () => {
-    (projectService.attachCollectionToProject as jest.Mock).mockResolvedValue(undefined);
+    attach.mockResolvedValue(undefined);
     render(
       <MemoryRouter>
         <ProjectVariablesTab orgid="org" projectId="p1" canManage />
@@ -62,15 +63,16 @@ describe("ProjectVariablesTab", () => {
     fireEvent.click(await screen.findByText("Unattached"));
     fireEvent.click(screen.getByRole("button", { name: "Attach" }));
 
-    await waitFor(() => expect(projectService.attachCollectionToProject).toHaveBeenCalledWith("org", "p1", "c2"));
+    await waitFor(() => expect(attach).toHaveBeenCalledWith("org", "p1", "c2"));
   });
 
   it("sends one attach however many times the button is pressed", async () => {
     let finish: () => void = () => undefined;
-    (projectService.attachCollectionToProject as jest.Mock).mockReturnValue(
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      })
+    attach.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
     );
     render(
       <MemoryRouter>
@@ -81,12 +83,12 @@ describe("ProjectVariablesTab", () => {
 
     fireEvent.mouseDown(screen.getByRole("combobox", { name: "Collection to attach" }));
     fireEvent.click(await screen.findByText("Unattached"));
-    const attach = screen.getByRole("button", { name: "Attach" });
-    fireEvent.click(attach);
-    fireEvent.click(attach);
+    const attachButton = screen.getByRole("button", { name: "Attach" });
+    fireEvent.click(attachButton);
+    fireEvent.click(attachButton);
     finish();
 
-    await waitFor(() => expect(projectService.attachCollectionToProject).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(attach).toHaveBeenCalledTimes(1));
   });
 
   it("shows the attach control disabled, and no detach, without permission", async () => {
@@ -107,7 +109,7 @@ describe("ProjectVariablesTab", () => {
   });
 
   it("shows an error when the collections cannot be loaded", async () => {
-    list.mockResolvedValue({ isError: true, error: { message: "boom" }, data: [] });
+    list.mockResolvedValue({ isError: true, responseCode: 200, error: { message: "boom" } });
     render(
       <MemoryRouter>
         <ProjectVariablesTab orgid="org" projectId="p1" canManage />

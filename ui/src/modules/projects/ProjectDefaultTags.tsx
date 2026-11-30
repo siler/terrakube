@@ -1,6 +1,7 @@
 import { Button, Flex, Input, Modal, Select, Tag, Typography, message } from "antd";
 import { MouseEvent, useCallback, useEffect, useState } from "react";
 import projectService, { OrganizationTag, ProjectDefaultTag } from "./projectService";
+import { failureMessage, failureStatus } from "./requestFailure";
 
 type Props = {
   orgid: string;
@@ -27,8 +28,8 @@ export default function ProjectDefaultTags({ orgid, projectId, canManage }: Prop
       ]);
       setDefaults(current);
       setTags(available);
-    } catch (err: any) {
-      message.error(err?.message ?? "Failed to load the default tags");
+    } catch (error: unknown) {
+      message.error(failureMessage(error) ?? "Failed to load the default tags");
     }
   }, [orgid, projectId]);
 
@@ -47,8 +48,10 @@ export default function ProjectDefaultTags({ orgid, projectId, canManage }: Prop
       setTagId(undefined);
       setValue("");
       load();
-    } catch (err: any) {
-      message.error(err?.response?.status === 403 ? "You do not have permission to change this project" : err?.message);
+    } catch (error: unknown) {
+      message.error(
+        failureStatus(error) === 403 ? "You do not have permission to change this project" : failureMessage(error)
+      );
     } finally {
       setAdding(false);
     }
@@ -69,18 +72,20 @@ export default function ProjectDefaultTags({ orgid, projectId, canManage }: Prop
           try {
             const done = await projectService.applyProjectDefaultTags(orgid, projectId, false);
             message.success(`Added ${done.tagsAdded} tag${done.tagsAdded === 1 ? "" : "s"}`);
-          } catch (err: any) {
+          } catch (error: unknown) {
             message.error(
-              err?.response?.status === 404
+              failureStatus(error) === 404
                 ? "You do not have permission to change this project"
-                : (err?.message ?? "The default tags could not be applied")
+                : (failureMessage(error) ?? "The default tags could not be applied")
             );
           }
         },
       });
-    } catch (err: any) {
+    } catch (error: unknown) {
       message.error(
-        err?.response?.status === 404 ? "You do not have permission to change this project" : (err?.message ?? "Failed")
+        failureStatus(error) === 404
+          ? "You do not have permission to change this project"
+          : (failureMessage(error) ?? "Failed")
       );
     }
   };
@@ -91,8 +96,8 @@ export default function ProjectDefaultTags({ orgid, projectId, canManage }: Prop
     try {
       await projectService.removeProjectDefaultTag(orgid, projectId, item.id);
       load();
-    } catch (err: any) {
-      message.error(err?.message ?? "Failed to remove the tag");
+    } catch (error: unknown) {
+      message.error(failureMessage(error) ?? "Failed to remove the tag");
     }
   };
 

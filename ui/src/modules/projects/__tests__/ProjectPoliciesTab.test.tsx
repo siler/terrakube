@@ -5,7 +5,7 @@ import ProjectPoliciesTab from "../ProjectPoliciesTab";
 
 jest.mock("../projectService", () => ({ __esModule: true, default: { listProjectPolicySets: jest.fn() } }));
 
-const list = projectService.listProjectPolicySets as jest.Mock;
+const list = jest.mocked(projectService.listProjectPolicySets);
 
 const renderTab = () =>
   render(
@@ -18,6 +18,7 @@ describe("ProjectPoliciesTab", () => {
   it("shows where each policy set comes from", async () => {
     list.mockResolvedValue({
       isError: false,
+      responseCode: 200,
       data: [
         { id: "a", name: "Baseline", enforcementLevel: "HARD_MANDATORY", global: true, attachedToProject: false },
         { id: "b", name: "Payments", enforcementLevel: "ADVISORY", global: false, attachedToProject: true },
@@ -33,7 +34,7 @@ describe("ProjectPoliciesTab", () => {
   });
 
   it("explains an empty list", async () => {
-    list.mockResolvedValue({ isError: false, data: [] });
+    list.mockResolvedValue({ isError: false, responseCode: 200, data: [] });
 
     renderTab();
 
@@ -41,7 +42,7 @@ describe("ProjectPoliciesTab", () => {
   });
 
   it("warns when the policy sets cannot be read", async () => {
-    list.mockResolvedValue({ isError: true, data: [] });
+    list.mockResolvedValue({ isError: true, responseCode: 200 });
 
     renderTab();
 
