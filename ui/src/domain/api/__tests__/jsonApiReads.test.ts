@@ -3,6 +3,7 @@ import axiosInstance from "@/config/axiosConfig";
 import { and, or } from "../rsqlFilter";
 import { api, fields } from "../../generated/apiPaths";
 import type { Row } from "../fieldSelection";
+import type { ApiQuery } from "../jsonApiReads";
 import { axiosResponse } from "@/testUtils/fakeAxiosResponse";
 
 // Names a member at compile time, so a missing one fails on the argument rather than yielding an unresolved type.
@@ -86,6 +87,49 @@ describe("api", () => {
       expect(() =>
         api.workspace("w").select({ organization: ["name"], project: [{ organization: ["description"] }] })
       ).toThrow("Conflicting selections for organization");
+    });
+  });
+
+  describe("key", () => {
+    it("key of collection, item and to-one paths is their decoded segments", () => {
+      expect(api.organization("o").tag().key()).toEqual(["organization", "o", "tag"]);
+      expect(api.organization("o").tag("t").key()).toEqual(["organization", "o", "tag", "t"]);
+      expect(api.workspace("w").vcs().key()).toEqual(["workspace", "w", "vcs"]);
+    });
+
+    it("key of a query is its path key plus the query string it sends", () => {
+      const query = api.organization("o").tag().select("name");
+      expect(query.key()).toEqual(["organization", "o", "tag", query.url().split("?")[1]]);
+    });
+
+    it("key decodes ids, so an id holding a slash stays one segment", () => {
+      expect(api.organization("o").tag("a/b?c%").key()).toEqual(["organization", "o", "tag", "a/b?c%"]);
+    });
+
+    it("queries built separately have equal keys", () => {
+      const build = () =>
+        api
+          .organization("o")
+          .workspace("w")
+          .select("name", { vcs: ["vcsType"] });
+      expect(build().key()).toEqual(build().key());
+    });
+
+    it("where changes the key", () => {
+      const tags = api.organization("o").tag().select("name");
+      expect(tags.where((t) => t.name.eq("a")).key()).not.toEqual(tags.key());
+    });
+
+    it("a list path's key prefixes its queries' and its items' keys", () => {
+      const prefix = api.organization("o").tag().key();
+      expect(api.organization("o").tag().select("name").key().slice(0, prefix.length)).toEqual(prefix);
+      expect(api.organization("o").tag("t").select("name").key().slice(0, prefix.length)).toEqual(prefix);
+    });
+
+    it("item and list queries fit the hook's query type", () => {
+      const item: ApiQuery<unknown> = api.workspace("w").select("name");
+      const list: ApiQuery<unknown> = api.organization("o").tag().select("name");
+      expect([item, list]).toHaveLength(2);
     });
   });
 
@@ -202,7 +246,7 @@ describe("api", () => {
     });
 
     it("ends the path at a to-one relationship", () => {
-      expect(Object.keys(api.workspace("w").vcs())).toEqual(["select"]);
+      expect(Object.keys(api.workspace("w").vcs())).toEqual(["key", "select"]);
       expect(Object.keys(api.workspace("w"))).toContain("vcs");
     });
 
@@ -215,7 +259,7 @@ describe("api", () => {
         "organization/o/workspace/w/webhook/h/events?fields[webhook_event]=priority"
       );
       // Only the to-one with an id continues: without one the path ends.
-      expect(Object.keys(api.organization("o").workspace("w").webhook())).toEqual(["select"]);
+      expect(Object.keys(api.organization("o").workspace("w").webhook())).toEqual(["key", "select"]);
     });
   });
 

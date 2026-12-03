@@ -1,3 +1,4 @@
+import type { DataTag } from "@tanstack/react-query";
 import axiosInstance from "@/config/axiosConfig";
 import type { API_SCHEMA, ApiTypeName } from "../generated/apiResources";
 import { filterWith, type Filter, type FilterPaths } from "./rsqlFilter";
@@ -23,8 +24,23 @@ type RootTypeName = {
   [N in ApiTypeName]: (typeof API_SCHEMA)[N]["root"] extends true ? N : never;
 }[ApiTypeName];
 
+/** A TanStack Query key: the path's URL segments, ids decoded, so a path's key prefixes everything beneath it. */
+export type ApiQueryKey = readonly string[];
+
+/** A query's key, tagged with the rows it caches so TanStack's cache reads and writes by that key are typed. */
+export type ApiDataKey<R> = DataTag<ApiQueryKey, R, Error>;
+
+/** Any item or list query, as the TanStack hook takes it. */
+export type ApiQuery<R> = PromiseLike<R> & {
+  key(): ApiDataKey<R>;
+  url(): string;
+  signal(signal: AbortSignal): PromiseLike<R>;
+};
+
 /** What every query offers besides being awaited; `Q` is the query's own type. */
 interface QueryBase<N extends ApiTypeName, S extends Selection<N>, R, Q> extends PromiseLike<R>, Selected<N, S> {
+  /** The path's key plus the query string, so queries asking for different fields or filters are cached apart. */
+  key(): ApiDataKey<R>;
   /** Cancels the request when `signal` aborts; the awaited query then rejects with axios's cancel error. */
   signal(signal: AbortSignal): Q;
   /** The request path and query string, relative to the API base URL. */
@@ -71,6 +87,7 @@ type RelationshipPaths<N extends ApiTypeName> = {
 
 /** A path that can only be selected; `Empty` is `null` when it may point at nothing. */
 type TerminalPath<N extends ApiTypeName, Empty extends null = never> = {
+  key(): ApiQueryKey;
   select<const S extends Selection<N>>(fragment: Fragment<N, S>): ItemQuery<N, S, Empty>;
   select<const S extends SelectionArguments<N>>(...selection: S): ItemQuery<N, S, Empty>;
 };
@@ -80,6 +97,7 @@ type ItemPath<N extends ApiTypeName, Empty extends null = never> = RelationshipP
 
 /** The path to a list of resources; nothing is sent until it is selected and awaited. */
 type CollectionPath<N extends ApiTypeName> = {
+  key(): ApiQueryKey;
   select<const S extends Selection<N>>(fragment: Fragment<N, S>): ListQuery<N, S>;
   select<const S extends SelectionArguments<N>>(...selection: S): ListQuery<N, S>;
 };
@@ -104,6 +122,14 @@ type Request<N extends ApiTypeName, S extends Selection<N>> = {
   signal?: AbortSignal;
 };
 
+const pathKey = (path: string): ApiQueryKey => path.split("/").map(decodeURIComponent);
+
+// The tag exists only in the type, as with TanStack's own queryOptions; the key at runtime is the plain segments.
+function dataKey<R>(key: ApiQueryKey): ApiDataKey<R>;
+function dataKey(key: ApiQueryKey): ApiQueryKey {
+  return key;
+}
+
 const urlOf = <N extends ApiTypeName, S extends Selection<N>>(request: Request<N, S>) =>
   `${request.path}?${toQueryString(request.parts, request.filter)}`;
 
@@ -116,6 +142,7 @@ const sentQuery = <N extends ApiTypeName, S extends Selection<N>, R>(
   read: (document: ApiDocument) => R
 ): Omit<QueryBase<N, S, R, never>, "signal"> => ({
   [SELECTED]: request.fragment,
+  key: () => dataKey<R>([...pathKey(request.path), toQueryString(request.parts, request.filter)]),
   url: () => urlOf(request),
   then: (onFulfilled, onRejected) => fetchDocument(request).then(read).then(onFulfilled, onRejected),
 });
@@ -153,6 +180,7 @@ const request = <N extends ApiTypeName, S extends Selection<N>>(
 };
 
 const collectionPath = <N extends ApiTypeName>(node: TypeNode<N>, path: string): CollectionPath<N> => ({
+  key: () => pathKey(path),
   select: <const S extends Selection<N>>(...args: readonly [Fragment<N, S>] | S) =>
     listQuery(request(node, path, args)),
 });
@@ -162,6 +190,7 @@ const terminalPath = <N extends ApiTypeName, Empty extends null>(
   path: string,
   empty: () => Empty
 ): TerminalPath<N, Empty> => ({
+  key: () => pathKey(path),
   select: <const S extends Selection<N>>(...args: readonly [Fragment<N, S>] | S) =>
     itemQuery(request(node, path, args), empty),
 });
