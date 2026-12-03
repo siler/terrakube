@@ -117,3 +117,15 @@ export const flattenItem = <N extends ApiTypeName, const S extends Selection<N>>
   }
   return data === null ? null : toRow(data, type, selection, indexIncluded(document));
 };
+
+/** Flattens a write's response body by a fragment, so it yields the same row shape the matching read does. */
+export const rowFrom = <N extends ApiTypeName, const S extends Selection<N>>(
+  fragment: Fragment<N, S>,
+  document: ApiDocument
+): Row<Fragment<N, S>> => {
+  const row = flattenItem(fragment.type, fragment.selection, document);
+  if (row === null) {
+    throw new Error(`Expected one ${fragment.type}, got null`);
+  }
+  return row;
+};
