@@ -1458,3 +1458,60 @@ export const API_SCHEMA = {
 
 /** A JSON:API resource type name the API serves. */
 export type ApiTypeName = keyof typeof API_SCHEMA;
+
+/** Each type's attributes the API serialises as datetimes, by JSON:API type name (`never` for none), so filters can withhold text-only comparisons. */
+export type ApiDateTimeAttributes = {
+  readonly access: never;
+  readonly action: "createdDate" | "updatedDate";
+  readonly address: "createdDate" | "updatedDate";
+  readonly agent: never;
+  readonly announcement: "createdDate" | "endsAt" | "startsAt" | "updatedDate";
+  readonly collection: "createdDate" | "updatedDate";
+  readonly federated: never;
+  readonly federated_claim: never;
+  readonly github_app_token: "createdDate" | "expiresAt" | "updatedDate";
+  readonly globalvar: never;
+  readonly history: "createdDate" | "updatedDate";
+  readonly implementation: never;
+  readonly item: never;
+  readonly job:
+    | "approvedAt"
+    | "createdDate"
+    | "dispatchFirstFailureAt"
+    | "dispatchLastAttemptAt"
+    | "dispatchNextRetryAt"
+    | "queuedAt"
+    | "updatedDate";
+  readonly module: "createdDate" | "lastRefresh" | "lastTagDetectedAt" | "nextRefresh" | "updatedDate";
+  readonly module_version: never;
+  readonly notification_configuration: "createdDate" | "updatedDate";
+  readonly notification_trigger: "createdDate" | "updatedDate";
+  readonly organization: never;
+  readonly policy_attachment: "createdDate" | "updatedDate";
+  readonly policy_evaluation: "createdDate" | "updatedDate";
+  readonly policy_exemption: "createdDate" | "expiresAt" | "updatedDate";
+  readonly policy_override: "createdDate" | "overriddenAt" | "updatedDate";
+  readonly policy_set: "createdDate" | "updatedDate";
+  readonly policy_set_parameter: "createdDate" | "updatedDate";
+  readonly project: "createdDate" | "updatedDate";
+  readonly project_access: never;
+  readonly project_summary: "lastRunAt" | "queuedSince";
+  readonly project_tag: "createdDate" | "updatedDate";
+  readonly provider: never;
+  readonly reference: never;
+  readonly runTrigger: "createdDate" | "updatedDate";
+  readonly schedule: "createdDate" | "updatedDate";
+  readonly ssh: "createdDate" | "updatedDate";
+  readonly step: never;
+  readonly tag: "createdDate" | "updatedDate";
+  readonly team: never;
+  readonly template: "createdDate" | "updatedDate";
+  readonly variable: never;
+  readonly vcs: "createdDate" | "updatedDate";
+  readonly version: never;
+  readonly webhook: "createdDate" | "updatedDate";
+  readonly webhook_event: "createdDate" | "updatedDate";
+  readonly workspace:
+    "costUpdatedAt" | "createdDate" | "driftFirstSeen" | "driftLastChecked" | "lastJobDate" | "updatedDate";
+  readonly workspacetag: "createdDate" | "updatedDate";
+};
