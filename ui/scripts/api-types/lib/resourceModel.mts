@@ -6,6 +6,7 @@ export type AttributeModel = {
   tsType: string; // "unknown" when the export could not type the value
   enumName?: string; // set → emitted as a named const; tsType still holds the inline union
   enumValues?: readonly string[];
+  datetime?: boolean; // the wire value is a formatted date, so string-only comparisons do not apply
   nullable: boolean;
   optional: boolean;
 };
