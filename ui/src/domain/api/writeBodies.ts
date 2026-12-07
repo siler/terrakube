@@ -17,7 +17,7 @@ export type FormValues<N extends ApiTypeName> = {
 };
 
 /** The `relationships` member of a write body: any of the type's relationships, each with its target's linkage. */
-type Linkage<N extends ApiTypeName> = { [R in RelationshipName<N>]?: { data: RelationshipData<N, R> } };
+export type Linkage<N extends ApiTypeName> = { [R in RelationshipName<N>]?: { data: RelationshipData<N, R> } };
 
 /** A new resource's `data`; JSON:API lets a create omit `attributes`. */
 type CreateData<N extends ApiTypeName> = { type: N; attributes?: WriteAttributes<N>; relationships?: Linkage<N> };
@@ -32,3 +32,17 @@ export type UpdateBody<N extends ApiTypeName> = {
 
 /** The body of a write to `/{type}/{id}/relationships/{relationship}`. */
 export type RelationshipBody<N extends ApiTypeName, R extends RelationshipName<N>> = { data: RelationshipData<N, R> };
+
+/** An atomic `add`'s data: a client `id` or a request-local `lid` names the new resource for later operations. */
+type AddData<N extends ApiTypeName> = CreateData<N> & { id?: string; lid?: string };
+
+/** One entry of an atomic operations request, for each type `N` it may carry. */
+export type AtomicOperation<N extends ApiTypeName> =
+  | {
+      [T in N]:
+        { op: "add"; href: string; data: AddData<T> } | { op: "update"; href: string; data: UpdateBody<T>["data"] };
+    }[N]
+  | { op: "remove"; href: string };
+
+/** The body of a `POST /operations` (JSON:API atomic extension), carrying writes to the types in `N`. */
+export type AtomicOperationsBody<N extends ApiTypeName> = { "atomic:operations": AtomicOperation<N>[] };

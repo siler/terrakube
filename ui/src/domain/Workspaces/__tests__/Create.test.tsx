@@ -1,78 +1,52 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import axiosInstance from "../../../config/axiosConfig";
-import organizationService from "@/modules/organizations/organizationService";
-import projectService from "@/modules/projects/projectService";
 import { CreateWorkspace } from "../Create";
+
+const getMock = jest.fn<Promise<unknown>, [url: string, config?: unknown]>();
+const organizationSelectMock = jest.fn<Promise<unknown>, []>();
+const sshSelectMock = jest.fn<Promise<unknown[]>, []>();
+const templateSelectMock = jest.fn<Promise<unknown[]>, []>();
+const vcsSelectMock = jest.fn<Promise<unknown[]>, []>();
+const listProjectsMock = jest.fn<Promise<{ isError: boolean; data: { id: string; name: string }[] }>, [string]>();
+const getProjectMock = jest.fn<Promise<{ isError: boolean; data: object }>, [string, string]>();
 
 jest.mock("../../../config/axiosConfig", () => ({
   __esModule: true,
-  default: { get: jest.fn(), post: jest.fn() },
-  getErrorMessage: (err: any) => err?.message || "Error",
+  default: { get: (...args: Parameters<typeof getMock>) => getMock(...args), post: jest.fn() },
+  getErrorMessage: () => "error",
 }));
 
-jest.mock("@/config/apiUrls", () => ({
-  apiUrl: (path: string) => `https://api.example.com${path}`,
+jest.mock("../../generated/apiPaths", () => ({
+  ...jest.requireActual<typeof import("../../generated/apiPaths")>("../../generated/apiPaths"),
+  api: {
+    organization: () => ({
+      select: () => organizationSelectMock(),
+      ssh: () => ({ select: () => sshSelectMock() }),
+      template: () => ({ select: () => templateSelectMock() }),
+      vcs: () => ({ select: () => vcsSelectMock() }),
+    }),
+  },
 }));
 
 jest.mock("@/modules/organizations/organizationService", () => ({
   __esModule: true,
-  default: {
-    getOrganizationNameGraphQL: jest.fn().mockResolvedValue("Acme"),
-  },
+  default: { getOrganizationNameGraphQL: () => Promise.resolve("acme") },
 }));
 
 jest.mock("@/modules/projects/projectService", () => ({
   __esModule: true,
   default: {
-    listProjects: jest.fn(),
-    getProject: jest.fn(),
+    listProjects: (...args: Parameters<typeof listProjectsMock>) => listProjectsMock(...args),
+    getProject: (...args: Parameters<typeof getProjectMock>) => getProjectMock(...args),
   },
 }));
 
 jest.mock("@/components/layout/PageWrapper/PageWrapper", () => ({
   __esModule: true,
-  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  default: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
-
-const axiosGet = axiosInstance.get as jest.Mock;
-const listProjects = projectService.listProjects as jest.Mock;
-const getProject = projectService.getProject as jest.Mock;
-
-const setupMocks = (defaultProjectId: string | null) => {
-  axiosGet.mockImplementation((url: string) => {
-    if (url.endsWith("/index.json")) {
-      return Promise.resolve({ data: { versions: { "1.9.0": {} } } });
-    }
-    if (url.includes("/ssh") || url.includes("/template") || url.includes("/vcs")) {
-      return Promise.resolve({ data: { data: [] } });
-    }
-    if (url.startsWith("organization/org-1?")) {
-      return Promise.resolve({
-        data: {
-          data: {
-            id: "org-1",
-            attributes: { default_project_id: defaultProjectId },
-          },
-        },
-      });
-    }
-    return Promise.resolve({ data: { data: [] } });
-  });
-
-  listProjects.mockResolvedValue({
-    isError: false,
-    data: [
-      { id: "proj-1", name: "Platform" },
-      { id: "proj-2", name: "Data" },
-    ],
-  });
-
-  getProject.mockResolvedValue({
-    isError: false,
-    data: {},
-  });
-};
 
 const renderCreate = (initialEntry = "/organizations/org-1/workspaces/create") =>
   render(
@@ -83,50 +57,95 @@ const renderCreate = (initialEntry = "/organizations/org-1/workspaces/create") =
     </MemoryRouter>
   );
 
-describe("CreateWorkspace default project pre-selection", () => {
-  beforeEach(() => {
-    jest.resetAllMocks();
-    (organizationService.getOrganizationNameGraphQL as jest.Mock).mockResolvedValue("Acme");
-  });
+beforeEach(() => {
+  [
+    getMock,
+    organizationSelectMock,
+    sshSelectMock,
+    templateSelectMock,
+    vcsSelectMock,
+    listProjectsMock,
+    getProjectMock,
+  ].forEach((mock) => mock.mockReset());
+  organizationSelectMock.mockResolvedValue({ id: "org-1", default_project_id: null });
+  sshSelectMock.mockResolvedValue([]);
+  templateSelectMock.mockResolvedValue([{ id: "tpl-1", name: "Plan and apply" }]);
+  vcsSelectMock.mockResolvedValue([{ id: "vcs-1", name: "acme-github", vcsType: "GITHUB" }]);
+  listProjectsMock.mockResolvedValue({ isError: false, data: [] });
+  getProjectMock.mockResolvedValue({ isError: false, data: {} });
+});
 
-  it("pre-selects the organization default_project_id when no projectId query param is provided", async () => {
-    setupMocks("proj-1");
+describe("CreateWorkspace", () => {
+  it("still loads VCS connections when the version indexes are malformed", async () => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+    // Terraform's index should be an object and OpenTofu's an array; serve each the other shape.
+    getMock.mockImplementation((url: string) =>
+      Promise.resolve({ data: url.endsWith("/tofu/index.json") ? { versions: {} } : null })
+    );
     renderCreate();
 
-    await waitFor(() => {
-      expect(
-        screen.getByText(
-          "Pre-selected from the organization's default project. You can change it or choose (No project)."
-        )
-      ).toBeInTheDocument();
+    await waitFor(() => expect(vcsSelectMock).toHaveBeenCalled());
+    await userEvent.click(await screen.findByAltText("OpenTofu"));
+    await userEvent.click(screen.getByText("Version control workflow"));
+
+    expect(await screen.findByRole("button", { name: /acme-github/ })).toBeInTheDocument();
+    expect(getMock).toHaveBeenCalledWith(expect.stringMatching(/\/tofu\/index\.json$/));
+    expect(consoleError).not.toHaveBeenCalledWith("Failed to load workspace creation data:", expect.anything());
+    consoleError.mockRestore();
+  });
+});
+
+describe("CreateWorkspace default project pre-selection", () => {
+  const DEFAULT_PROJECT_HINT =
+    "Pre-selected from the organization's default project. You can change it or choose (No project).";
+  const NO_PROJECT_HINT = "Optional. Assigning a project lets you group and filter workspaces.";
+
+  const setupProjects = (defaultProjectId: string | null) => {
+    getMock.mockResolvedValue({ data: { versions: { "1.9.0": {} } } });
+    organizationSelectMock.mockResolvedValue({ id: "org-1", default_project_id: defaultProjectId });
+    listProjectsMock.mockResolvedValue({
+      isError: false,
+      data: [
+        { id: "proj-1", name: "Platform" },
+        { id: "proj-2", name: "Data" },
+      ],
     });
+  };
+
+  it("pre-selects the organization default_project_id when no projectId query param is provided", async () => {
+    setupProjects("proj-1");
+    renderCreate();
+
+    expect(await screen.findByText(DEFAULT_PROJECT_HINT)).toBeInTheDocument();
     expect(screen.getByText("Platform")).toBeInTheDocument();
-    expect(getProject).toHaveBeenCalledWith("org-1", "proj-1");
+    expect(getProjectMock).toHaveBeenCalledWith("org-1", "proj-1");
   });
 
   it("prefers the projectId query param over the organization default_project_id", async () => {
-    setupMocks("proj-1");
+    setupProjects("proj-1");
     renderCreate("/organizations/org-1/workspaces/create?projectId=proj-2");
 
-    await waitFor(() => {
-      expect(getProject).toHaveBeenCalledWith("org-1", "proj-2");
-    });
+    await waitFor(() => expect(getProjectMock).toHaveBeenCalledWith("org-1", "proj-2"));
     expect(screen.getByText("Data")).toBeInTheDocument();
-    expect(
-      screen.queryByText(
-        "Pre-selected from the organization's default project. You can change it or choose (No project)."
-      )
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(DEFAULT_PROJECT_HINT)).not.toBeInTheDocument();
   });
 
   it("leaves the project unselected when organization default_project_id is null", async () => {
-    setupMocks(null);
+    setupProjects(null);
     renderCreate();
 
-    await waitFor(() => {
-      expect(listProjects).toHaveBeenCalledWith("org-1");
-    });
-    expect(getProject).not.toHaveBeenCalled();
-    expect(screen.getByText("Optional. Assigning a project lets you group and filter workspaces.")).toBeInTheDocument();
+    await waitFor(() => expect(listProjectsMock).toHaveBeenCalledWith("org-1"));
+    expect(getProjectMock).not.toHaveBeenCalled();
+    expect(screen.getByText(NO_PROJECT_HINT)).toBeInTheDocument();
+  });
+
+  it("still loads the projects when the organization read fails", async () => {
+    setupProjects(null);
+    organizationSelectMock.mockRejectedValue(new Error("forbidden"));
+    renderCreate();
+
+    await waitFor(() => expect(listProjectsMock).toHaveBeenCalledWith("org-1"));
+    expect(getProjectMock).not.toHaveBeenCalled();
+    expect(screen.getByText(NO_PROJECT_HINT)).toBeInTheDocument();
   });
 });

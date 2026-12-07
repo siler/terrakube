@@ -1,4 +1,4 @@
-import type { CreateBody, FormValues, RelationshipBody, UpdateBody } from "../writeBodies";
+import type { AtomicOperationsBody, CreateBody, FormValues, RelationshipBody, UpdateBody } from "../writeBodies";
 
 // These are compile-time checks: `npx tsc -p tsconfig.test.json` fails if an expected error disappears.
 describe("write bodies", () => {
@@ -86,5 +86,70 @@ describe("write bodies", () => {
       oneAsMany,
       nullMany,
     ]).toHaveLength(10);
+  });
+
+  it("accepts atomic operations the schema describes", () => {
+    const body: AtomicOperationsBody<"webhook" | "webhook_event"> = {
+      "atomic:operations": [
+        { op: "remove", href: "/webhook/w/events/e0" },
+        { op: "add", href: "/webhook", data: { type: "webhook", id: "w" } },
+        {
+          op: "add",
+          href: "/webhook/w/events",
+          data: { type: "webhook_event", lid: "e1", attributes: { branch: "main" } },
+        },
+        { op: "update", href: "/webhook/w/events/e2", data: { type: "webhook_event", id: "e2", attributes: {} } },
+      ],
+    };
+    const linked: AtomicOperationsBody<"workspace"> = {
+      "atomic:operations": [
+        {
+          op: "add",
+          href: "/organization/o/workspace",
+          data: {
+            type: "workspace",
+            lid: "l",
+            attributes: { name: "ws" },
+            relationships: { project: { data: { type: "project", id: "p" } } },
+          },
+        },
+      ],
+    };
+
+    expect([body, linked]).toHaveLength(2);
+  });
+
+  it("rejects atomic operations the schema does not describe", () => {
+    const misplacedLinkage: AtomicOperationsBody<"webhook"> = {
+      "atomic:operations": [
+        {
+          op: "update",
+          href: "/webhook",
+          data: { type: "webhook", id: "w" },
+          // @ts-expect-error relationships belong inside data
+          relationships: { events: { data: [] } },
+        },
+      ],
+    };
+    const updateWithoutId: AtomicOperationsBody<"workspace"> = {
+      // @ts-expect-error an update names the resource it changes
+      "atomic:operations": [{ op: "update", href: "/workspace/1", data: { type: "workspace", attributes: {} } }],
+    };
+    const unknownAttribute: AtomicOperationsBody<"workspace"> = {
+      "atomic:operations": [
+        // @ts-expect-error address is not a workspace attribute
+        { op: "add", href: "/workspace", data: { type: "workspace", attributes: { address: "x" } } },
+      ],
+    };
+    const otherType: AtomicOperationsBody<"workspace"> = {
+      // @ts-expect-error the body only carries the types it names
+      "atomic:operations": [{ op: "add", href: "/project", data: { type: "project", attributes: {} } }],
+    };
+    const unknownOp: AtomicOperationsBody<"workspace"> = {
+      // @ts-expect-error Elide's ops are add, update and remove
+      "atomic:operations": [{ op: "replace", href: "/workspace/1" }],
+    };
+
+    expect([misplacedLinkage, updateWithoutId, unknownAttribute, otherType, unknownOp]).toHaveLength(5);
   });
 });

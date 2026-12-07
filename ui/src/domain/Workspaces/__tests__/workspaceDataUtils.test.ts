@@ -1,21 +1,42 @@
+import { waitFor } from "@testing-library/react";
 import {
   buildResourceOptions,
   getResourceAddress,
   parseState,
   parseOldState,
   setupWorkspaceIncludes,
-  workspacePageRequest,
-  addsCollection,
+  CollectionVariableRow,
+  GlobalVariableRow,
+  WorkspaceHistoryRow,
+  WorkspaceJobRow,
+  WorkspaceIncludeOptions,
 } from "../workspaceDataUtils";
+import type { WorkspaceJob, WorkspacePage, WorkspacePageRow, WorkspaceScheduleRow } from "../workspaceQuery";
 import { Resource } from "../../types";
+import axiosInstance from "../../../config/axiosConfig";
+import { workspacePageRow } from "@/testUtils/workspacePageRow";
+
+const auxiliaryGet = jest.fn<Promise<unknown>, unknown[]>();
+const apiGet = jest.mocked(axiosInstance.get);
+
+beforeEach(() => {
+  apiGet.mockReset();
+  apiGet.mockResolvedValue({ data: { data: [] } });
+});
+
+jest.mock("../../../config/axiosConfig", () => ({
+  __esModule: true,
+  default: { get: jest.fn() },
+  axiosAuxiliary: { get: (...args: unknown[]) => auxiliaryGet(...args) },
+}));
 
 const baseResource: Resource = {
   name: "example",
   provider: "registry.terraform.io/hashicorp/random",
   type: "random_pet",
+  module: "root_module",
   values: {},
-  depends_on: "",
-  showDrawer: () => {},
+  depends_on: [],
 };
 
 describe("getResourceAddress", () => {
@@ -152,69 +173,354 @@ describe("parseState", () => {
   });
 });
 
-describe("setupWorkspaceIncludes job and history titles", () => {
-  const createPayload = (jobVia?: string, historyVia?: string) => ({
-    data: {
-      attributes: {
-        iacType: "terraform",
-      },
-    },
-    included: [
-      {
-        id: "job-1",
-        type: "job",
-        attributes: {
-          via: jobVia,
-          commitId: "abcdef123456",
-          createdDate: "2026-09-08T12:00:00Z",
-          updatedDate: "2026-09-08T12:05:00Z",
-        },
-      },
-      {
-        id: "hist-1",
-        type: "history",
-        attributes: {
-          via: historyVia,
-          createdDate: "2026-09-08T11:00:00Z",
-        },
-      },
-    ],
+/** A workspace page load with nothing related, overridden by `workspace` and the collections given. */
+const page = (workspace: Partial<WorkspacePageRow> = {}, collections: Partial<WorkspacePage> = {}): WorkspacePage => ({
+  workspace: workspacePageRow({ id: "ws-1", name: "ws", ...workspace }),
+  jobs: null,
+  variables: null,
+  schedule: null,
+  ...collections,
+});
+
+/** A run as the workspace page loads it, with `fields` laid over an empty one. */
+const job = (fields: Pick<WorkspaceJob, "via"> & Partial<WorkspaceJob>): WorkspaceJob => ({
+  id: "job-1",
+  status: "completed",
+  createdBy: null,
+  createdDate: null,
+  updatedDate: null,
+  commitId: null,
+  templateReference: null,
+  approvedBy: null,
+  approvedAt: null,
+  approvalTeam: null,
+  comments: null,
+  prCommentError: null,
+  prNumber: null,
+  planAdd: null,
+  planChange: null,
+  planDestroy: null,
+  driftResult: null,
+  ...fields,
+});
+
+const variableFields = {
+  key: "owner",
+  value: "me",
+  category: "TERRAFORM",
+  hcl: false,
+  sensitive: false,
+  description: "",
+} as const;
+
+const noopOptions = (): WorkspaceIncludeOptions => ({
+  setVariables: () => {},
+  setJobs: () => {},
+  setEnvVariables: () => {},
+  setHistory: () => {},
+  setSchedule: () => {},
+  setVCSProvider: () => {},
+  currentStateId: { current: "" },
+  variableSourcesKey: { current: null },
+  manageState: Promise.resolve(false),
+  axiosInstance: { get: jest.fn().mockResolvedValue({ data: {} }) },
+  setResources: () => {},
+  setOutputs: () => {},
+  setContextState: () => {},
+  setCollectionVariables: () => {},
+  setCollectionEnvVariables: () => {},
+  setGlobalVariables: () => {},
+  setGlobalEnvVariables: () => {},
+});
+
+describe("workspace page row types", () => {
+  it("only let the page read job fields it requests", () => {
+    const row: WorkspaceJobRow = { ...job({ via: "UI" }), title: "Run", latestChange: null };
+    // @ts-expect-error terraformPlan is not in the job fieldset
+    expect(row.terraformPlan).toBeUndefined();
+    expect(row.title).toBe("Run");
   });
 
-  const runSetup = async (payload: any) => {
-    let capturedJobs: any[] = [];
-    let capturedHistory: any[] = [];
+  it("only let the tabs read the history and schedule fields they request", () => {
+    const version: WorkspaceHistoryRow = {
+      id: "h-1",
+      output: "http://state",
+      jobReference: "1",
+      createdBy: null,
+      createdDate: "2026-09-08T11:00:00Z",
+      title: "Run",
+      relativeDate: null,
+    };
+    const schedule: WorkspaceScheduleRow = { id: "s-1", cron: "0 0 * * *", templateReference: null };
+    // @ts-expect-error serial is not in the history fieldset
+    expect(version.serial).toBeUndefined();
+    // @ts-expect-error enabled is not in the schedule fieldset
+    expect(schedule.enabled).toBeUndefined();
+    expect([version.output, schedule.cron]).toEqual(["http://state", "0 0 * * *"]);
+  });
+});
+
+describe("global and collection variable requests", () => {
+  it("only let the page read the fields they request", () => {
+    const globalvar: GlobalVariableRow = { id: "g-1", ...variableFields };
+    const variable: CollectionVariableRow = { id: "i-1", ...variableFields, priority: 1, collectionName: "shared" };
+    // @ts-expect-error a global variable's organization is not requested
+    expect(globalvar.organization).toBeUndefined();
+    // @ts-expect-error a collection item's author is not requested
+    expect(variable.createdBy).toBeUndefined();
+  });
+
+  it("lists collection items with their collection, split by category, and loads them once per reference set", async () => {
+    const get = apiGet.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.startsWith("reference/")
+          ? {
+              data: {
+                data: {
+                  id: "c-1",
+                  attributes: { name: "shared", priority: 2 },
+                  relationships: {
+                    item: {
+                      data: [
+                        { type: "item", id: "i-1" },
+                        { type: "item", id: "i-2" },
+                      ],
+                    },
+                  },
+                },
+                included: [
+                  { id: "i-1", type: "item", attributes: { key: "TF_LOG", value: "1", category: "ENV" } },
+                  { id: "i-2", type: "item", attributes: { key: "region", value: "us", category: "TERRAFORM" } },
+                ],
+              },
+            }
+          : {
+              data: {
+                data: [
+                  { id: "g-1", type: "globalvar", attributes: { key: "owner", value: "me", category: "TERRAFORM" } },
+                ],
+              },
+            }
+      )
+    );
+    const variableSourcesKey: { current: string | null } = { current: null };
+    const setCollectionVariables = jest.fn();
+    const setCollectionEnvVariables = jest.fn();
+    const setGlobalVariables = jest.fn();
+    const payload = page(
+      { organization: { id: "org-1", name: "org" }, reference: [{ id: "ref-1" }] },
+      { variables: [] }
+    );
+    const options = {
+      ...noopOptions(),
+      variableSourcesKey,
+      setCollectionVariables,
+      setCollectionEnvVariables,
+      setGlobalVariables,
+    };
+
+    await setupWorkspaceIncludes(payload, options);
+    expect(setCollectionVariables).toHaveBeenCalledWith([
+      { id: "i-2", key: "region", value: "us", category: "TERRAFORM", priority: 2, collectionName: "shared" },
+    ]);
+    expect(setCollectionEnvVariables).toHaveBeenCalledWith([
+      { id: "i-1", key: "TF_LOG", value: "1", category: "ENV", priority: 2, collectionName: "shared" },
+    ]);
+    expect(setGlobalVariables).toHaveBeenCalledWith([{ id: "g-1", key: "owner", value: "me", category: "TERRAFORM" }]);
+    expect(variableSourcesKey.current).toBe("org-1,ref-1");
+    expect(get.mock.calls.map(([url]) => url).sort()).toEqual([
+      "organization/org-1/globalvar?fields[globalvar]=category,description,hcl,key,sensitive,value",
+      "reference/ref-1/collection?include=item&fields[collection]=item,name,priority" +
+        "&fields[item]=category,description,hcl,key,sensitive,value",
+    ]);
+
+    await setupWorkspaceIncludes(payload, options);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries again on the next load when the variables could not be loaded", async () => {
+    apiGet.mockRejectedValue(new Error("down"));
+    const variableSourcesKey: { current: string | null } = { current: null };
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    await setupWorkspaceIncludes(page({ organization: { id: "org-1", name: "org" } }, { variables: [] }), {
+      ...noopOptions(),
+      variableSourcesKey,
+    });
+    errorSpy.mockRestore();
+
+    expect(variableSourcesKey.current).toBeNull();
+  });
+});
+
+describe("setupWorkspaceIncludes for a tab that does not read every collection", () => {
+  const payload = page({
+    organization: { id: "org-1", name: "org" },
+    history: [{ id: "h-1", jobReference: "1", output: "http://state", createdBy: null, createdDate: null }],
+  });
+
+  it("leaves the jobs, variables and schedules it did not ask for as they are", async () => {
+    const setJobs = jest.fn();
+    const setVariables = jest.fn();
+    const setEnvVariables = jest.fn();
+    const setSchedule = jest.fn();
+    const setHistory = jest.fn();
+    await setupWorkspaceIncludes(payload, {
+      ...noopOptions(),
+      setJobs,
+      setVariables,
+      setEnvVariables,
+      setSchedule,
+      setHistory,
+    });
+
+    expect(setJobs).not.toHaveBeenCalled();
+    expect(setVariables).not.toHaveBeenCalled();
+    expect(setEnvVariables).not.toHaveBeenCalled();
+    expect(setSchedule).not.toHaveBeenCalled();
+    expect(setHistory).toHaveBeenCalledWith([expect.objectContaining({ id: "h-1" })]);
+  });
+
+  it("loads no global or collection variables unless it asked for the workspace variables", async () => {
+    const get = apiGet.mockResolvedValue({ data: { data: [] } });
+    const variableSourcesKey: { current: string | null } = { current: null };
     await setupWorkspaceIncludes(
-      payload,
-      { jobs: true, variables: true, schedule: true },
-      () => {},
-      (jobs) => {
+      { ...payload, jobs: [] },
+      {
+        ...noopOptions(),
+        variableSourcesKey,
+      }
+    );
+
+    expect(get).not.toHaveBeenCalled();
+    expect(variableSourcesKey.current).toBeNull();
+  });
+
+  it("sets an empty job list when it asked for jobs and there are none", async () => {
+    const setJobs = jest.fn();
+    await setupWorkspaceIncludes(
+      { ...payload, jobs: [] },
+      {
+        ...noopOptions(),
+        setJobs,
+      }
+    );
+
+    expect(setJobs).toHaveBeenCalledWith([]);
+  });
+});
+
+describe("setupWorkspaceIncludes state preview", () => {
+  const payload = page({
+    iacType: "terraform",
+    organization: { id: "org-1", name: "org" },
+    history: [{ id: "hist-1", jobReference: "1", output: "http://state", createdBy: null, createdDate: null }],
+  });
+
+  beforeEach(() => {
+    auxiliaryGet.mockReset();
+    auxiliaryGet.mockResolvedValue({ data: { values: { outputs: { url: { type: "string", value: "x" } } } } });
+  });
+
+  it("downloads the newest state once the given permissions allow it, without asking for them again", async () => {
+    const get = jest.fn().mockResolvedValue({ data: {} });
+    const setOutputs = jest.fn();
+    await setupWorkspaceIncludes(payload, {
+      ...noopOptions(),
+      axiosInstance: { get },
+      manageState: Promise.resolve(true),
+      setOutputs,
+    });
+
+    await waitFor(() => expect(setOutputs).toHaveBeenCalledWith([{ name: "url", type: "string", value: "x" }]));
+    expect(auxiliaryGet).toHaveBeenCalledTimes(1);
+    expect(auxiliaryGet).toHaveBeenCalledWith("http://state", expect.anything());
+    expect(get).not.toHaveBeenCalledWith(expect.stringContaining("/access-token/"), expect.anything());
+  });
+
+  it("falls back to the raw tfstate when the show -json document has nothing to list", async () => {
+    const rawState = {
+      outputs: { enabled: { type: "bool", value: true } },
+      resources: [{ type: "null_resource", name: "n", provider: "provider[x]", instances: [{ attributes: {} }] }],
+    };
+    auxiliaryGet.mockReset();
+    auxiliaryGet.mockResolvedValueOnce({ data: { values: {} } }).mockResolvedValueOnce({ data: rawState });
+    const setOutputs = jest.fn();
+    const setResources = jest.fn();
+    const setContextState = jest.fn();
+    await setupWorkspaceIncludes(payload, {
+      ...noopOptions(),
+      manageState: Promise.resolve(true),
+      setOutputs,
+      setResources,
+      setContextState,
+    });
+
+    await waitFor(() => expect(setOutputs).toHaveBeenCalledWith([{ name: "enabled", type: "bool", value: "true" }]));
+    expect(setResources).toHaveBeenCalledWith([expect.objectContaining({ name: "n", module: "root_module" })]);
+    expect(auxiliaryGet).toHaveBeenLastCalledWith(
+      expect.stringContaining("/tfstate/v1/organization/org-1/workspace/ws-1/state/terraform.tfstate"),
+      expect.anything()
+    );
+    expect(setContextState).toHaveBeenLastCalledWith(rawState);
+  });
+
+  it("sets the page state before the permissions answer, and skips the download without manageState", async () => {
+    let resolvePermissions: (value: boolean) => void = () => {};
+    const setHistory = jest.fn();
+    await setupWorkspaceIncludes(payload, {
+      ...noopOptions(),
+      manageState: new Promise((resolve) => {
+        resolvePermissions = resolve;
+      }),
+      setHistory,
+    });
+
+    expect(setHistory).toHaveBeenCalledTimes(1);
+    resolvePermissions(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(auxiliaryGet).not.toHaveBeenCalled();
+  });
+});
+
+describe("setupWorkspaceIncludes job and history titles", () => {
+  const createPayload = (jobVia: string, fields: Partial<WorkspaceJob> = {}) =>
+    page(
+      {
+        iacType: "terraform",
+        history: [
+          { id: "hist-1", jobReference: null, output: null, createdBy: null, createdDate: "2026-09-08T11:00:00Z" },
+        ],
+      },
+      {
+        jobs: [
+          job({
+            via: jobVia,
+            commitId: "abcdef123456",
+            createdDate: "2026-09-08T12:00:00Z",
+            updatedDate: "2026-09-08T12:05:00Z",
+            ...fields,
+          }),
+        ],
+      }
+    );
+
+  const runSetup = async (payload: WorkspacePage) => {
+    let capturedJobs: WorkspaceJobRow[] = [];
+    let capturedHistory: WorkspaceHistoryRow[] = [];
+    await setupWorkspaceIncludes(payload, {
+      ...noopOptions(),
+      setJobs: (jobs) => {
         capturedJobs = jobs;
       },
-      () => {},
-      (history) => {
+      setHistory: (history) => {
         capturedHistory = history;
       },
-      () => {},
-      [],
-      () => {},
-      () => {},
-      "",
-      { get: () => Promise.resolve({ data: {} }) },
-      () => {},
-      () => {},
-      () => {},
-      () => {},
-      () => {},
-      () => {},
-      () => {}
-    );
+    });
     return { jobs: capturedJobs, history: capturedHistory };
   };
 
   it("preserves approval details in run history", async () => {
-    const payload = createPayload("UI");
-    Object.assign(payload.included[0].attributes, {
+    const payload = createPayload("UI", {
       approvedBy: "reviewer@example.com",
       approvedAt: "2026-09-08T12:04:00Z",
     });
@@ -226,218 +532,39 @@ describe("setupWorkspaceIncludes job and history titles", () => {
   });
 
   it("generates dynamic Triggered via <Source> titles for non-UI webhook runs", async () => {
-    const { jobs, history } = await runSetup(createPayload("Github", "Gitlab"));
+    const { jobs } = await runSetup(createPayload("Github"));
     expect(jobs[0].title).toBe("Triggered via GitHub");
-    expect(history[0].title).toBe("Triggered via GitLab");
   });
 
   it("formats Azure DevOps and CLI titles properly", async () => {
-    const { jobs, history } = await runSetup(createPayload("AzureDevops", "CLI"));
-    expect(jobs[0].title).toBe("Triggered via Azure DevOps");
-    expect(history[0].title).toBe("Triggered via CLI");
+    expect((await runSetup(createPayload("AzureDevops"))).jobs[0].title).toBe("Triggered via Azure DevOps");
+    expect((await runSetup(createPayload("CLI"))).jobs[0].title).toBe("Triggered via CLI");
   });
 
   it("keeps 'Queue manually using Terraform' for UI runs or undefined via", async () => {
-    const { jobs, history } = await runSetup(createPayload("UI", undefined));
+    const { jobs, history } = await runSetup(createPayload("UI"));
     expect(jobs[0].title).toBe("Queue manually using Terraform");
     expect(history[0].title).toBe("Queue manually using Terraform");
   });
 
   it("uses the job comment as the run title when one is set", async () => {
-    const payload = createPayload("UI");
-    Object.assign(payload.included[0].attributes, { comments: "  Rotate the database credentials\nTicket OPS-42 " });
-    const { jobs } = await runSetup(payload);
+    const { jobs } = await runSetup(
+      createPayload("UI", { comments: "  Rotate the database credentials\nTicket OPS-42 " })
+    );
     expect(jobs[0].title).toBe("Rotate the database credentials");
   });
 
   it("falls back to the default title for a blank comment or the CLI marker", async () => {
-    const blank = createPayload("UI");
-    Object.assign(blank.included[0].attributes, { comments: "   " });
-    expect((await runSetup(blank)).jobs[0].title).toBe("Queue manually using Terraform");
-
-    const cli = createPayload("CLI");
-    Object.assign(cli.included[0].attributes, { comments: "terraform-cli" });
-    expect((await runSetup(cli)).jobs[0].title).toBe("Triggered via CLI");
+    expect((await runSetup(createPayload("UI", { comments: "   " }))).jobs[0].title).toBe(
+      "Queue manually using Terraform"
+    );
+    expect((await runSetup(createPayload("CLI", { comments: "terraform-cli" }))).jobs[0].title).toBe(
+      "Triggered via CLI"
+    );
   });
 
   it("prefers the job comment over the Triggered via title for webhook runs", async () => {
-    const payload = createPayload("Github");
-    Object.assign(payload.included[0].attributes, { comments: "Deploy release 2.4" });
-    const { jobs } = await runSetup(payload);
+    const { jobs } = await runSetup(createPayload("Github", { comments: "Deploy release 2.4" }));
     expect(jobs[0].title).toBe("Deploy release 2.4");
-  });
-});
-
-describe("workspacePageRequest", () => {
-  const params = (tab: string, runOpen = false) => new URLSearchParams(workspacePageRequest(tab, runOpen).query);
-  const includes = (tab: string, runOpen = false) => params(tab, runOpen).get("include")!.split(",");
-  const tabs = ["1", "2", "3", "4", "5", "6", "7"];
-
-  it("includes each tab's collections only on the tabs that show them", () => {
-    const base = ["history", "vcs", "organization", "project"];
-    expect(includes("1")).toEqual(["job", ...base]);
-    expect(includes("2")).toEqual(["job", ...base]);
-    expect(includes("2", true)).toEqual(base);
-    expect(includes("3")).toEqual(base);
-    expect(includes("4")).toEqual(["variable", "reference", ...base]);
-    expect(includes("5")).toEqual(["schedule", ...base]);
-    expect(includes("6")).toEqual(base);
-    expect(includes("7")).toEqual(base);
-  });
-
-  it("says which collections each request carries", () => {
-    expect(workspacePageRequest("1", false)).toMatchObject({ jobs: true, variables: false, schedule: false });
-    expect(workspacePageRequest("2", true)).toMatchObject({ jobs: false, variables: false, schedule: false });
-    expect(workspacePageRequest("4", false)).toMatchObject({ jobs: false, variables: true, schedule: false });
-    expect(workspacePageRequest("5", false)).toMatchObject({ jobs: false, variables: false, schedule: true });
-  });
-
-  it("names fields for every included type so none comes back as a bare identifier", () => {
-    tabs.forEach((tab) => includes(tab).forEach((type) => expect(params(tab).has(`fields[${type}]`)).toBe(true)));
-  });
-
-  it("keeps every workspace attribute and relationship on every tab", () => {
-    const workspaceFields = params("1").get("fields[workspace]")!;
-    tabs.forEach((tab) => {
-      expect(params(tab).get("fields[workspace]")).toBe(workspaceFields);
-      includes(tab).forEach((relationship) => expect(workspaceFields.split(",")).toContain(relationship));
-    });
-  });
-
-  it("never asks for the job fields computed from every step", () => {
-    const jobFields = params("1").get("fields[job]")!.split(",");
-    expect(jobFields).not.toContain("planDurationMs");
-    expect(jobFields).not.toContain("applyDurationMs");
-    expect(jobFields).toContain("comments");
-  });
-
-  it("asks for all workspace fields, since action scripts may read any of them", () => {
-    const allWorkspaceFields = [
-      "allowRemoteApply",
-      "branch",
-      "costCurrency",
-      "costUpdatedAt",
-      "createdBy",
-      "createdDate",
-      "currentMonthlyCost",
-      "defaultTemplate",
-      "deleted",
-      "description",
-      "driftFirstSeen",
-      "driftJobId",
-      "driftLastChecked",
-      "driftStatus",
-      "executionMode",
-      "folder",
-      "globalRemoteState",
-      "iacType",
-      "lastJobDate",
-      "lastJobStatus",
-      "lockDescription",
-      "locked",
-      "moduleSshKey",
-      "name",
-      "policyComplianceStatus",
-      "policyHardViolations",
-      "policySoftViolations",
-      "projectRemoteState",
-      "requireApproveToApply",
-      "restrictApplyToConfiguredBranch",
-      "sharedIds",
-      "source",
-      "terraformVersion",
-      "updatedBy",
-      "updatedDate",
-      "access",
-      "agent",
-      "history",
-      "job",
-      "notificationConfiguration",
-      "organization",
-      "project",
-      "reference",
-      "runTriggers",
-      "schedule",
-      "sourceRunTriggers",
-      "ssh",
-      "variable",
-      "vcs",
-      "webhook",
-      "workspaceTag",
-    ];
-    expect(params("1").get("fields[workspace]")!.split(",").sort()).toEqual([...allWorkspaceFields].sort());
-  });
-
-  it("asks for the job fields the run list, latest run and drift card show", () => {
-    const jobFields = params("1").get("fields[job]")!.split(",");
-    ["prNumber", "planAdd", "planChange", "planDestroy", "driftResult"].forEach((field) =>
-      expect(jobFields).toContain(field)
-    );
-  });
-});
-
-describe("addsCollection", () => {
-  const request = (tab: string, runOpen = false) => workspacePageRequest(tab, runOpen);
-
-  it("is true only when the next request carries a collection the loaded one did not", () => {
-    expect(addsCollection(request("2"), request("2", true))).toBe(true);
-    expect(addsCollection(request("5"), request("4"))).toBe(true);
-    expect(addsCollection(request("2", true), request("2"))).toBe(false);
-    expect(addsCollection(request("3"), request("4"))).toBe(false);
-    expect(addsCollection(request("1"), request("2"))).toBe(false);
-  });
-});
-
-describe("setupWorkspaceIncludes on a request without a tab's collections", () => {
-  it("keeps the collections it did not load and skips the global variables", async () => {
-    const setters = {
-      variables: jest.fn(),
-      jobs: jest.fn(),
-      envVariables: jest.fn(),
-      history: jest.fn(),
-      schedule: jest.fn(),
-      collectionVariables: jest.fn(),
-      collectionEnvVariables: jest.fn(),
-      globalVariables: jest.fn(),
-      globalEnvVariables: jest.fn(),
-    };
-    const get = jest.fn(() => Promise.resolve({ data: {} }));
-    await setupWorkspaceIncludes(
-      {
-        data: { attributes: { iacType: "terraform" } },
-        included: [{ id: "org-1", type: "organization", attributes: { name: "org" } }],
-      },
-      { jobs: false, variables: false, schedule: false },
-      setters.variables,
-      setters.jobs,
-      setters.envVariables,
-      setters.history,
-      setters.schedule,
-      [],
-      () => {},
-      () => {},
-      "",
-      { get },
-      () => {},
-      () => {},
-      () => {},
-      setters.collectionVariables,
-      setters.collectionEnvVariables,
-      setters.globalVariables,
-      setters.globalEnvVariables
-    );
-
-    expect(setters.history).toHaveBeenCalledWith([]);
-    [
-      setters.variables,
-      setters.jobs,
-      setters.envVariables,
-      setters.schedule,
-      setters.collectionVariables,
-      setters.collectionEnvVariables,
-      setters.globalVariables,
-      setters.globalEnvVariables,
-    ].forEach((setter) => expect(setter).not.toHaveBeenCalled());
-    expect(get).not.toHaveBeenCalledWith("/organization/org-1/globalvar");
   });
 });

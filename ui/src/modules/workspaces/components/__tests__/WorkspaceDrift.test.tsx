@@ -1,19 +1,24 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { axe, toHaveNoViolations } from "jest-axe";
 import { MemoryRouter } from "react-router-dom";
-import { Workspace } from "@/domain/types";
 import { listDriftChecks } from "../../driftService";
-import WorkspaceDrift from "../WorkspaceDrift";
+import WorkspaceDrift, { type WorkspaceDriftFields } from "../WorkspaceDrift";
 
 expect.extend(toHaveNoViolations);
 
 jest.mock("../../driftService");
 const list = listDriftChecks as jest.Mock;
 
-const workspace = (attributes: Partial<Workspace["attributes"]>): Workspace =>
-  ({ id: "ws-1", attributes: { name: "ledger-db", ...attributes }, relationships: {} }) as unknown as Workspace;
+const workspace = (fields: Partial<WorkspaceDriftFields>): WorkspaceDriftFields => ({
+  id: "ws-1",
+  driftStatus: null,
+  driftFirstSeen: null,
+  driftLastChecked: null,
+  driftJobId: null,
+  ...fields,
+});
 
-const renderDrift = (ws: Workspace) =>
+const renderDrift = (ws: WorkspaceDriftFields) =>
   render(
     <MemoryRouter>
       <WorkspaceDrift orgId="org-1" workspace={ws} />

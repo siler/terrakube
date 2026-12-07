@@ -1,13 +1,16 @@
+import { isStringArray } from "@/modules/utils/typeGuards";
 import { Avatar, Button, message, Modal, Pagination, Tag, Tooltip, Typography } from "antd";
 import { PolicyResult } from "../runPolicyService";
 import RunPolicyTag from "./RunPolicyTag";
 import { FieldTimeOutlined, UserOutlined, WarningOutlined } from "@ant-design/icons";
 import { FiGitCommit } from "react-icons/fi";
 import { Link, useParams } from "react-router-dom";
-import { FlatJob, formatJobVia, JobStatus } from "../../../domain/types";
-import { useState, useEffect, useMemo } from "react";
-import axiosInstance from "../../../config/axiosConfig";
+import { formatJobVia } from "../../../domain/types";
+import { JobStatus } from "../../../domain/generated/apiResources";
 import { ORGANIZATION_ARCHIVE } from "../../../config/actionTypes";
+import type { WorkspaceJobRow } from "../../../domain/Workspaces/workspaceDataUtils";
+import type { OrgTemplateRow } from "../../../domain/Workspaces/workspaceQuery";
+import { useState, useEffect, useMemo } from "react";
 import RunFilter, { ALL_RUNS } from "./RunFilter";
 import WorkspaceStatusTag from "@/components/display/WorkspaceStatusTag";
 import PlanSummaryText from "./PlanSummaryText";
@@ -24,19 +27,24 @@ const RUNS_FILTER_KEY = "runsFilterValue";
 const RUNS_TEMPLATE_FILTER_KEY = "runsTemplateFilter";
 const PAGE_SIZE = 10;
 
-// Safely parse JSON with a fallback value
-const safeJsonParse = (jsonString: string | null, fallback: any): any => {
-  if (!jsonString) return fallback;
-
+// A missing, corrupt, or foreign-shaped stored filter means "no template filter" rather than a crash.
+const readStoredTemplateIds = (): string[] => {
+  const stored = sessionStorage.getItem(RUNS_TEMPLATE_FILTER_KEY);
+  if (!stored) {
+    return [];
+  }
   try {
-    return JSON.parse(jsonString);
+    const parsed: unknown = JSON.parse(stored);
+    return isStringArray(parsed) ? parsed : [];
   } catch {
-    return fallback;
+    return [];
   }
 };
 
 type Props = {
-  jobs: FlatJob[];
+  jobs: WorkspaceJobRow[];
+  /** Organization templates from the parent, null while it loads them. */
+  templates: OrgTemplateRow[] | null;
   onRunClick: (id: string) => void;
   runLink: (id: string) => string;
   /** Shows an Approve button on a run that waits for approval. Where the person may not approve, leave it off. */
@@ -47,16 +55,20 @@ type Props = {
   onApproved?: () => void;
 };
 
-export default function RunList({ jobs, onRunClick, runLink, canApprove = false, policyByRun, onApproved }: Props) {
-  const [currentPage, setCurrentPage] = useState<number>(parseInt(sessionStorage.getItem(RUNS_PAGE_KEY) || "1"));
-  const [templateNames, setTemplateNames] = useState<{ [key: string]: string }>({});
+export default function RunList({
+  jobs,
+  templates,
+  onRunClick,
+  runLink,
+  canApprove = false,
+  policyByRun,
+  onApproved,
+}: Props) {
   const { orgid } = useParams();
-  // A deep link has the organization in the URL before anything has put it in sessionStorage.
   const organizationId = orgid ?? sessionStorage.getItem(ORGANIZATION_ARCHIVE);
+  const [currentPage, setCurrentPage] = useState<number>(parseInt(sessionStorage.getItem(RUNS_PAGE_KEY) || "1"));
   const [status, setStatus] = useState<string>(sessionStorage.getItem(RUNS_FILTER_KEY) || ALL_RUNS);
-  const [templateIds, setTemplateIds] = useState<string[]>(
-    safeJsonParse(sessionStorage.getItem(RUNS_TEMPLATE_FILTER_KEY), [])
-  );
+  const [templateIds, setTemplateIds] = useState<string[]>(readStoredTemplateIds);
   const [search, setSearch] = useState("");
 
   useEffect(() => {
@@ -68,21 +80,11 @@ export default function RunList({ jobs, onRunClick, runLink, canApprove = false,
     sessionStorage.setItem(RUNS_TEMPLATE_FILTER_KEY, JSON.stringify(templateIds));
   }, [status, templateIds]);
 
-  // Load all templates to map template IDs to names
-  useEffect(() => {
-    if (!organizationId) return;
-    // Without the names the filter falls back to "Template <id>".
-    axiosInstance
-      .get(`organization/${organizationId}/template`)
-      .then((response) => {
-        const templateMap: { [key: string]: string } = {};
-        response.data.data.forEach((template: any) => {
-          templateMap[template.id] = template.attributes.name;
-        });
-        setTemplateNames(templateMap);
-      })
-      .catch(() => {});
-  }, [organizationId]);
+  // Until the names arrive the filter falls back to "Template <id>".
+  const templateNames = useMemo(
+    () => Object.fromEntries((templates ?? []).map((template) => [template.id, template.name])),
+    [templates]
+  );
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = { [ALL_RUNS]: jobs.length };
@@ -127,7 +129,7 @@ export default function RunList({ jobs, onRunClick, runLink, canApprove = false,
     }
   }, [sortedJobs.length, currentPage]);
 
-  const approve = (item: FlatJob) =>
+  const approve = (item: WorkspaceJobRow) =>
     Modal.confirm({
       title: `Approve run #${item.id}?`,
       content: "Approving lets the run go ahead.",
@@ -138,9 +140,9 @@ export default function RunList({ jobs, onRunClick, runLink, canApprove = false,
           const outcome = await approveRuns(organizationId, [item.id]);
           if (outcome.failed.length) message.error(outcome.failed[0].reason);
           else message.success(`Approved run #${item.id}`);
-        } catch (err: any) {
+        } catch (err) {
           // approveRuns reports a refused approval itself; this is for what it did not expect.
-          message.error(err?.message ?? `Run #${item.id} could not be approved`);
+          message.error(err instanceof Error ? err.message : `Run #${item.id} could not be approved`);
         }
         onApproved?.();
       },
@@ -237,7 +239,7 @@ export default function RunList({ jobs, onRunClick, runLink, canApprove = false,
                           <WarningOutlined className="run-row-warning" aria-label="Pull request comment failed" />
                         </Tooltip>
                       )}
-                      {canApprove && item.status === JobStatus.WaitingApproval && (
+                      {canApprove && item.status === JobStatus.waitingApproval && (
                         <Button size="small" type="primary" onClick={() => approve(item)}>
                           Approve
                         </Button>
