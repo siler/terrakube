@@ -6,7 +6,7 @@ error rather than a blank page, and the response comes back as plain typed rows.
 ## Using it
 
 Pages import `api`, `fields` and `filterFor` from `@/domain/generated/apiPaths`, plus `and`, `or` (`rsqlFilter`),
-`ids` and `Row` (`fieldSelection`), and `isReady` (`jsonApiReads`).
+`ids` and `Row` (`fieldSelection`), `isReady` (`jsonApiReads`), and `useApiQuery` (`@/modules/api/apiQuery`).
 
 ```ts
 const WORKSPACE = fields.workspace("name", "locked", { vcs: ["vcsType"], organization: ids });
@@ -17,13 +17,11 @@ const workspaces = api
   .select(WORKSPACE)
   .where((w) => and(w.locked.eq(false), or(w.name.contains("prod"), w.vcs.id.eq(vcsId))));
 
-// orgId may still be loading, so the query can be sent only once isReady narrows it
-if (isReady(workspaces)) {
-  // workspace rows: { id, name, locked, vcs: { id, vcsType } | null, organization: { id } | null }[]
-  const rows = await workspaces;
-}
+// workspace rows: { id, name, locked, vcs: { id, vcsType } | null, organization: { id } | null }[]
+const { data } = useApiQuery(workspaces);
 
-// after a write: the path's key, not workspaces.key(), so every read under the path refreshes
+// after a write: the path's key, not workspaces.key(), so every read under the path refreshes;
+// orgId may still be loading, so the path has a key only once isReady narrows it
 const orgWorkspaces = api.organization(orgId).workspace();
 if (isReady(orgWorkspaces)) {
   queryClient.invalidateQueries({ queryKey: orgWorkspaces.key() });
@@ -41,19 +39,22 @@ key reaches every query beneath it, whatever its fields or filter, plus item rea
 Passing `workspaces.key()` would refresh only this query and leave, say, a picker's name-only list stale. A different
 path to the same resource (`api.workspace(id)`) has a different prefix and needs its own invalidation.
 
-- Nothing is sent until a selected query is awaited; `.url()` shows what would be sent. Awaiting a query again
-  reuses its first GET, even a failed one, so a fresh read needs a new query (`signal` and `where` make one).
+- Nothing is sent until a selected query is awaited or handed to `useApiQuery`; `.url()` shows what would be sent.
+  Awaiting a query again reuses its first GET, even a failed one, so a fresh read needs a new query (`signal` and
+  `where` make one).
 - `select` takes field names and nested relationship selections, or one fragment from `fields`. Selecting a
   relationship includes it; `ids` asks for its linkage only, and `undefined` (`{ vcs: show ? ["name"] : undefined }`)
   leaves it out, which makes it optional on the row. A type whose selection ends up empty is sent as an empty
   `fields[type]=`, and Elide answers with ids only: `{ vcs: [] }` reads whether each row has a VCS, and leaving out
   every entry of the primary type yields `{ id }` rows.
 - An id may still be loading. Passing a `string | null | undefined` id (a route parameter, a click held in state)
-  builds a query with no `key()` or `url()` in its type, and a path with no `key()`, until `isReady` narrows it:
-  `if (isReady(query)) { const rows = await query; }`. Awaiting such a query, or returning it from an `async`
-  function, fails to compile. `undefined`, `null` and `""` all count as missing; a query that is sent anyway (through a
-  cast or `Promise.all`) rejects rather than waiting, since it can never become ready. Only `organization()` with no
-  argument is the collection.
+  builds a query `useApiQuery` leaves waiting, with no error, until a render passes the id; no ternary or `skipToken`
+  is needed. A waiting query reports `isPending`, so use `isLoading` for a spinner; `refetch()` while waiting resolves
+  to an error result, as with `skipToken`. Until `isReady` narrows it, such a query or path has no `key()` or `url()`
+  in its type, so code outside the hook checks first: `if (isReady(query)) { const rows = await query; }`. Awaiting
+  such a query, or returning it from an `async` function, fails to compile. `undefined`, `null` and `""` all count as
+  missing; a query that is sent anyway (through a cast or `Promise.all`) rejects rather than waiting, since it can
+  never become ready. Only `organization()` with no argument is the collection.
 - `Row<typeof WORKSPACE>` names a fragment's row type for props and helpers.
 - `filterFor(type, build)` makes the same RSQL string for hand-written URLs.
 
