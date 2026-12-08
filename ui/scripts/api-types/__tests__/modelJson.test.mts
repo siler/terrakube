@@ -131,6 +131,8 @@ test("readModel keeps order and flags", () => {
   ]);
   assert.equal(model.types[1]?.root, true);
   assert.equal(model.types[1]?.attributes[0]?.tsType, "string");
+  assert.equal(model.types[1]?.attributes[0]?.datetime, true);
+  assert.equal(zebra?.attributes[0]?.datetime, undefined);
 });
 
 test("readModel refuses __proto__ as a type, attribute or relationship name", () => {
