@@ -42,6 +42,7 @@ test("apiPaths.ts written elsewhere imports the query layer from where it is", (
     const api = importSpecifier(dir, API_DIR);
     assert.match(source, /from "\.\/apiResources";/);
     assert.ok(source.includes(`from "${api}/rsqlFilter";`), source.slice(0, 600));
+    assert.ok(source.includes(`from "${api}/jsonApiReads";`));
     assert.ok(source.includes(`from "${api}/fieldSelection";`));
   } finally {
     rmSync(dir, { recursive: true, force: true });
