@@ -5,59 +5,93 @@ error rather than a blank page, and the response comes back as plain typed rows.
 
 ## Using it
 
-Pages import `fields` and `filterFor` from `@/domain/generated/apiPaths`, plus `and`, `or` (`rsqlFilter`), `ids`,
-`Row`, `buildQuery` and `toQueryString` (`fieldSelection`), `parseApiDocument` (`parseDocument`) and `flattenList` /
-`flattenItem` (`flattenDocument`).
+Pages import `api`, `fields` and `filterFor` from `@/domain/generated/apiPaths`, plus `and`, `or` (`rsqlFilter`),
+`ids` and `Row` (`fieldSelection`), and `isReady` (`jsonApiReads`).
 
 ```ts
 const WORKSPACE = fields.workspace("name", "locked", { vcs: ["vcsType"], organization: ids });
 
-const filter = filterFor("workspace", (w) => and(w.locked.eq(false), or(w.name.contains("prod"), w.vcs.id.eq(vcsId))));
+const workspaces = api
+  .organization(orgId)
+  .workspace()
+  .select(WORKSPACE)
+  .where((w) => and(w.locked.eq(false), or(w.name.contains("prod"), w.vcs.id.eq(vcsId))));
 
-// include=vcs&fields[vcs]=vcsType&fields[workspace]=locked,name,organization,vcs&filter[workspace]=…
-const query = toQueryString(buildQuery("workspace", WORKSPACE.selection), [filter]);
-const { data } = await axiosInstance.get<unknown>(`workspace?${query}`);
+// orgId may still be loading, so the query can be sent only once isReady narrows it
+if (isReady(workspaces)) {
+  // workspace rows: { id, name, locked, vcs: { id, vcsType } | null, organization: { id } | null }[]
+  const rows = await workspaces;
+}
 
-// workspace rows: { id, name, locked, vcs: { id, vcsType } | null, organization: { id } | null }[]
-const rows = flattenList("workspace", WORKSPACE.selection, parseApiDocument(data));
+// after a write: the path's key, not workspaces.key(), so every read under the path refreshes
+const orgWorkspaces = api.organization(orgId).workspace();
+if (isReady(orgWorkspaces)) {
+  queryClient.invalidateQueries({ queryKey: orgWorkspaces.key() });
+}
+
+// this one query's cache entry, typed
+if (isReady(workspaces)) {
+  const cached = queryClient.getQueryData(workspaces.key());
+}
 ```
 
-- `fields.<type>(...)` takes field names and nested relationship selections, or a fragment from `fields` for a
-  relationship. Selecting a relationship includes it; `ids` asks for its linkage only, and `undefined`
-  (`{ vcs: show ? ["name"] : undefined }`) leaves it out, which makes it optional on the row. A type whose selection
-  ends up empty is sent as an empty `fields[type]=`, and Elide answers with ids only: `{ vcs: [] }` reads whether
-  each row has a VCS, and leaving out every entry of the primary type yields `{ id }` rows.
+There are two keys. A path's `key()` is its URL segments (`["organization", orgId, "workspace"]`); a query's
+`key()` adds its query string, so it names one exact cache entry. `invalidateQueries` matches by prefix, so the path
+key reaches every query beneath it, whatever its fields or filter, plus item reads like `.workspace(id).select(...)`.
+Passing `workspaces.key()` would refresh only this query and leave, say, a picker's name-only list stale. A different
+path to the same resource (`api.workspace(id)`) has a different prefix and needs its own invalidation.
+
+- Nothing is sent until a selected query is awaited; `.url()` shows what would be sent. Awaiting a query again
+  reuses its first GET, even a failed one, so a fresh read needs a new query (`signal` and `where` make one).
+- `select` takes field names and nested relationship selections, or one fragment from `fields`. Selecting a
+  relationship includes it; `ids` asks for its linkage only, and `undefined` (`{ vcs: show ? ["name"] : undefined }`)
+  leaves it out, which makes it optional on the row. A type whose selection ends up empty is sent as an empty
+  `fields[type]=`, and Elide answers with ids only: `{ vcs: [] }` reads whether each row has a VCS, and leaving out
+  every entry of the primary type yields `{ id }` rows.
+- An id may still be loading. Passing a `string | null | undefined` id (a route parameter, a click held in state)
+  builds a query with no `key()` or `url()` in its type, and a path with no `key()`, until `isReady` narrows it:
+  `if (isReady(query)) { const rows = await query; }`. Awaiting such a query, or returning it from an `async`
+  function, fails to compile. `undefined`, `null` and `""` all count as missing; a query that is sent anyway (through a
+  cast or `Promise.all`) rejects rather than waiting, since it can never become ready. Only `organization()` with no
+  argument is the collection.
 - `Row<typeof WORKSPACE>` names a fragment's row type for props and helpers.
-- `filterFor(type, build)` makes an RSQL string from the type's filter paths; `toQueryString` sends a list of them
-  as the primary type's `filter[type]`, joined with `;` (and).
+- `filterFor(type, build)` makes the same RSQL string for hand-written URLs.
 
 ## How a read flows
 
-1. `fields.…` binds a selection to its type (`apiPaths.ts`, built on `fragmentBuilder` in `fieldSelection.ts`).
-2. `buildQuery` turns the selection into `include` and one `fields[type]` per type, and `toQueryString` writes them
-   (`fieldSelection.ts`), with `filter[type]` from `filterFor` (`rsqlFilter.ts`).
-3. The caller sends the GET; `parseApiDocument` (`parseDocument.ts`) rejects a body that isn't a JSON:API document.
+1. `api.…` walks the URL (`apiPaths.ts`, built on `toMany`/`requiredOne`/`optionalOne` in `jsonApiReads.ts`).
+2. `.select(...)` turns the selection into `include` and one `fields[type]` per type (`buildQuery`, `toQueryString`
+   in `fieldSelection.ts`), and `.where(...)` adds `filter[type]` (`rsqlFilter.ts`).
+3. Awaiting sends one GET through the app's axios instance; `parseApiDocument` (`parseDocument.ts`) rejects a body
+   that isn't a JSON:API document.
 4. `flattenList` / `flattenItem` (`flattenDocument.ts`) join `included` along the selection and lift attributes, so
    the runtime row matches the compile-time `Row` type.
 
 ## Files
 
-| File                 | Callers use                                                          | The rest exists for                                                                             |
-| -------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `fieldSelection.ts`  | `ids`, `Row`, `Fragment`, `Selection`, `buildQuery`, `toQueryString` | walking selections; `fragmentBuilder`, `Fields` are for `apiPaths.ts`                           |
-| `rsqlFilter.ts`      | `and`, `or`, `Filter`, `FilterPaths`                                 | quoting and wildcard-safe RSQL; `comparisons`, `once`, `AttributeFilters` are for `apiPaths.ts` |
-| `flattenDocument.ts` | `ApiDocument`, `flattenList`, `flattenItem`                          | turning responses into rows                                                                     |
-| `parseDocument.ts`   | `parseApiDocument`                                                   | checking response bodies                                                                        |
-| `schemaTypes.ts`     | (types only)                                                         | reading names, targets and cardinality off `API_SCHEMA`                                         |
+| File                 | Callers use                                     | The rest exists for                                                                                     |
+| -------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `jsonApiReads.ts`    | `isReady`, `MaybeId`, `ApiQuery`, `ApiQueryKey` | path and query objects; `toMany`, `requiredOne`, `optionalOne`, `TypeNode`, `Api` are for `apiPaths.ts` |
+| `fieldSelection.ts`  | `ids`, `Row`, `Fragment`, `Selection`           | turning selections into query strings; `fragmentBuilder`, `Fields` are for `apiPaths.ts`                |
+| `rsqlFilter.ts`      | `and`, `or`, `Filter`, `FilterPaths`            | quoting and wildcard-safe RSQL; `comparisons`, `once`, `AttributeFilters` are for `apiPaths.ts`         |
+| `flattenDocument.ts` | `ApiDocument`                                   | turning responses into rows                                                                             |
+| `parseDocument.ts`   | `parseApiDocument`                              | checking response bodies                                                                                |
+| `schemaTypes.ts`     | (types only)                                    | reading names, targets and cardinality off `API_SCHEMA`                                                 |
 
 ## Rules it encodes
 
 - **Included to-ones are `T | null`**, even over a NOT NULL column: Elide leaves out a related resource the reader
-  can't read.
-- **One field list per type per request.** Two places in a selection that ask one type for different fields make
-  `buildQuery` throw, since JSON:API has a single `fields[type]`; so does naming one relationship twice with different
-  selections. Field lists are sets: repeats and order don't matter, and the URL sorts them, so the same fields in
-  another order send the same URL. Filters are sorted the same way.
+  can't read. Read as a path, a to-one by id (`api.workspace(id).vcs(vcsId)`) is non-null, and Elide answers 404 when
+  it is missing. Without an id an optional one may be `null`, and a required one (`api.job(id).workspace()`) stays
+  non-null and rejects on `null`, since there the empty answer means the reader can't read the target.
+- **One field list per type per request.** Two paths that ask one type for different fields throw at `select`, since
+  JSON:API has a single `fields[type]`; so does naming one relationship twice with different selections. Field lists
+  are sets: repeats and order don't matter, and the URL sorts them, so the same fields in another order share one
+  request and cache entry. `where` clauses are sorted the same way.
+- **A filter covers its whole type.** Elide applies `filter[type]` to every relationship of that type in the
+  response, included or linkage only, not just to the list being read. `where` throws when the selection reaches the
+  filtered type again (`organization: [{ workspace: ids }]` on a workspace list); read those in a separate query.
+- **Cache keys come from the URL**, ids decoded (see "Using it" for path vs query keys).
 - **Filter values are always quoted**, and a value starting or ending in `*` is never a wildcard: `eq`/`ne` on one
   use range comparisons, and so does `in` when every value has a `*` edge; otherwise `in` puts a plain value first,
   and Elide matches the rest literally. Numbers are sent as given, so Elide answers 400 for one the column can't hold,
@@ -75,6 +109,12 @@ const rows = flattenList("workspace", WORKSPACE.selection, parseApiDocument(data
 
 ## Known gaps
 
+- **`Promise.all` and `Awaited` type a query that may lack an id as `never`** instead of failing to compile.
+- **List reads are not paged.** Elide caps an unpaged read at the type's default page size (500; `@Paginate` raises
+  workspaces, projects and tags to 10,000) and gives no sign that it stopped, so a list longer than that comes back
+  short. Explicit `page[...]` would fail anyway for Job and Project: their read permissions are `OperationCheck`s, and
+  Elide answers `400 Cannot paginate` for those. Supporting long lists needs a proper paging design, likely on the API
+  side.
 - **Number filters don't know the column type.** The resource model exports every Java number (`int`, `Long`,
   `BigDecimal`) as `number`, so a value the column can't hold, such as a fraction on an integer, is a 400. It also
   doesn't flag computed attributes (`job.planDurationMs`): Elide filters those in memory, loading every row and what
