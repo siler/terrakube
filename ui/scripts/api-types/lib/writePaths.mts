@@ -3,15 +3,18 @@ import { writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as prettier from "prettier";
-import { generatePaths, type PathsImports, type SchemaType } from "./emitPaths.mts";
+import { generatePaths, type FieldMetadata, type PathsImports, type SchemaType } from "./emitPaths.mts";
 import { API_DIR, importSpecifier, PATHS_FILE } from "./paths.mts";
 
-/** The `API_SCHEMA` exported by the apiResources.ts at `resources`, imported now so a just-rewritten file is read fresh. */
+/** Join the freshly generated schema with its field metadata before rendering the filter paths. */
 export const loadSchema = async (resources: string): Promise<Readonly<Record<string, SchemaType>>> => {
-  const { API_SCHEMA } = (await import(pathToFileURL(resources).href)) as {
+  const { API_SCHEMA, API_FIELD_METADATA } = (await import(pathToFileURL(resources).href)) as {
     readonly API_SCHEMA: Readonly<Record<string, SchemaType>>;
+    readonly API_FIELD_METADATA: Readonly<Record<string, FieldMetadata>>;
   };
-  return API_SCHEMA;
+  return Object.fromEntries(
+    Object.entries(API_SCHEMA).map(([name, type]) => [name, { ...type, metadata: API_FIELD_METADATA[name] }])
+  );
 };
 
 /** apiPaths.ts for `schema`, formatted as the committed file is; `imports` defaults to the committed file's. */
@@ -24,9 +27,12 @@ export const renderPaths = async (
   return prettier.format(generatePaths(schema, imports), { ...options, filepath: PATHS_FILE });
 };
 
-/** Renders `out` from the apiResources.ts at `resources`, importing the query layer relative to `out`. */
+/** Renders `out` from the apiResources.ts at `resources`, importing the query layer and `resources` relative to `out`. */
 export const writePaths = async (resources: string, out: string): Promise<void> => {
-  const imports = { api: importSpecifier(dirname(out), API_DIR) };
+  const imports = {
+    resources: importSpecifier(dirname(out), resources),
+    api: importSpecifier(dirname(out), API_DIR),
+  };
   writeFileSync(out, await renderPaths(await loadSchema(resources), imports));
   console.error(`wrote ${out}`);
 };
