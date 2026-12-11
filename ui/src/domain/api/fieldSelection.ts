@@ -79,8 +79,15 @@ type RowOf<N extends ApiTypeName, S extends readonly unknown[]> = Flat<
     Partial<SelectedRelationships<N, S, true>>
 >;
 
-/** The flat object one resource of a fragment's read resolves to. JSON:API's `type` never appears. */
-export type Row<F> = F extends Fragment<infer N, infer S> ? RowOf<N, S> : never;
+/** Carries a query's fragment, so {@link Row} can read a query as it reads a fragment. */
+export const SELECTED: unique symbol = Symbol("selected");
+
+/** A query's fragment, which {@link Row} reads the row type from. */
+export type Selected<N extends ApiTypeName, S extends Selection<N>> = { readonly [SELECTED]: Fragment<N, S> };
+
+/** The flat object one resource of a fragment's or query's read resolves to. JSON:API's `type` never appears. */
+export type Row<F> =
+  F extends Fragment<infer N, infer S> ? RowOf<N, S> : F extends { readonly [SELECTED]: infer G } ? Row<G> : never;
 
 /** The fragment builders for every type the API serves, e.g. `fields.workspace("name", { vcs: ["vcsType"] })`; the type of the generated `fields`. */
 export type Fields = { readonly [N in ApiTypeName]: FragmentBuilder<N> };

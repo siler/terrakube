@@ -2,6 +2,7 @@
 
 import type { ApiTypeName } from "./apiResources";
 import { comparisons, filterWith, once, type AttributeFilters, type Filter, type FilterPaths } from "../api/rsqlFilter";
+import { optionalOne, requiredOne, toMany, type Api, type TypeNode } from "../api/jsonApiReads";
 import { fragmentBuilder, type Fields } from "../api/fieldSelection";
 
 function accessAttributes<R extends ApiTypeName>(root: R, prefix: string): AttributeFilters<R, "access"> {
@@ -795,27 +796,53 @@ function workspacetagAttributes<R extends ApiTypeName>(root: R, prefix: string):
   return paths;
 }
 
-const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
-  access: once(() => ({
+const accessNode: TypeNode<"access"> = {
+  type: "access",
+  relationships: (path, missing) => ({
+    workspace: requiredOne(workspaceNode, `${path}/workspace`, missing),
+  }),
+  filters: once(() => ({
     ...accessAttributes("access", ""),
     id: comparisons("access", "id"),
     workspace: { ...workspaceAttributes("access", "workspace."), id: comparisons("access", "workspace.id") },
   })),
-  action: once(() => ({
+};
+const actionNode: TypeNode<"action"> = {
+  type: "action",
+  relationships: () => ({}),
+  filters: once(() => ({
     ...actionAttributes("action", ""),
     id: comparisons("action", "id"),
   })),
-  address: once(() => ({
+};
+const addressNode: TypeNode<"address"> = {
+  type: "address",
+  relationships: (path, missing) => ({
+    job: requiredOne(jobNode, `${path}/job`, missing),
+  }),
+  filters: once(() => ({
     ...addressAttributes("address", ""),
     id: comparisons("address", "id"),
     job: { ...jobAttributes("address", "job."), id: comparisons("address", "job.id") },
   })),
-  agent: once(() => ({
+};
+const agentNode: TypeNode<"agent"> = {
+  type: "agent",
+  relationships: (path, missing) => ({
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+  }),
+  filters: once(() => ({
     ...agentAttributes("agent", ""),
     id: comparisons("agent", "id"),
     organization: { ...organizationAttributes("agent", "organization."), id: comparisons("agent", "organization.id") },
   })),
-  announcement: once(() => ({
+};
+const announcementNode: TypeNode<"announcement"> = {
+  type: "announcement",
+  relationships: (path, missing) => ({
+    organization: optionalOne(organizationNode, `${path}/organization`, missing),
+  }),
+  filters: once(() => ({
     ...announcementAttributes("announcement", ""),
     id: comparisons("announcement", "id"),
     organization: {
@@ -823,7 +850,15 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("announcement", "organization.id"),
     },
   })),
-  collection: once(() => ({
+};
+const collectionNode: TypeNode<"collection"> = {
+  type: "collection",
+  relationships: (path, missing) => ({
+    item: toMany(itemNode, `${path}/item`, missing),
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+    reference: toMany(referenceNode, `${path}/reference`, missing),
+  }),
+  filters: once(() => ({
     ...collectionAttributes("collection", ""),
     id: comparisons("collection", "id"),
     item: { ...itemAttributes("collection", "item."), id: comparisons("collection", "item.id") },
@@ -833,12 +868,24 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
     },
     reference: { ...referenceAttributes("collection", "reference."), id: comparisons("collection", "reference.id") },
   })),
-  federated: once(() => ({
+};
+const federatedNode: TypeNode<"federated"> = {
+  type: "federated",
+  relationships: (path, missing) => ({
+    claims: toMany(federatedClaimNode, `${path}/claims`, missing),
+  }),
+  filters: once(() => ({
     ...federatedAttributes("federated", ""),
     id: comparisons("federated", "id"),
     claims: { ...federatedClaimAttributes("federated", "claims."), id: comparisons("federated", "claims.id") },
   })),
-  federated_claim: once(() => ({
+};
+const federatedClaimNode: TypeNode<"federated_claim"> = {
+  type: "federated_claim",
+  relationships: (path, missing) => ({
+    federated: requiredOne(federatedNode, `${path}/federated`, missing),
+  }),
+  filters: once(() => ({
     ...federatedClaimAttributes("federated_claim", ""),
     id: comparisons("federated_claim", "id"),
     federated: {
@@ -846,11 +893,21 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("federated_claim", "federated.id"),
     },
   })),
-  github_app_token: once(() => ({
+};
+const githubAppTokenNode: TypeNode<"github_app_token"> = {
+  type: "github_app_token",
+  relationships: () => ({}),
+  filters: once(() => ({
     ...githubAppTokenAttributes("github_app_token", ""),
     id: comparisons("github_app_token", "id"),
   })),
-  globalvar: once(() => ({
+};
+const globalvarNode: TypeNode<"globalvar"> = {
+  type: "globalvar",
+  relationships: (path, missing) => ({
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+  }),
+  filters: once(() => ({
     ...globalvarAttributes("globalvar", ""),
     id: comparisons("globalvar", "id"),
     organization: {
@@ -858,22 +915,50 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("globalvar", "organization.id"),
     },
   })),
-  history: once(() => ({
+};
+const historyNode: TypeNode<"history"> = {
+  type: "history",
+  relationships: (path, missing) => ({
+    workspace: requiredOne(workspaceNode, `${path}/workspace`, missing),
+  }),
+  filters: once(() => ({
     ...historyAttributes("history", ""),
     id: comparisons("history", "id"),
     workspace: { ...workspaceAttributes("history", "workspace."), id: comparisons("history", "workspace.id") },
   })),
-  implementation: once(() => ({
+};
+const implementationNode: TypeNode<"implementation"> = {
+  type: "implementation",
+  relationships: (path, missing) => ({
+    version: requiredOne(versionNode, `${path}/version`, missing),
+  }),
+  filters: once(() => ({
     ...implementationAttributes("implementation", ""),
     id: comparisons("implementation", "id"),
     version: { ...versionAttributes("implementation", "version."), id: comparisons("implementation", "version.id") },
   })),
-  item: once(() => ({
+};
+const itemNode: TypeNode<"item"> = {
+  type: "item",
+  relationships: (path, missing) => ({
+    collection: requiredOne(collectionNode, `${path}/collection`, missing),
+  }),
+  filters: once(() => ({
     ...itemAttributes("item", ""),
     id: comparisons("item", "id"),
     collection: { ...collectionAttributes("item", "collection."), id: comparisons("item", "collection.id") },
   })),
-  job: once(() => ({
+};
+const jobNode: TypeNode<"job"> = {
+  type: "job",
+  relationships: (path, missing) => ({
+    address: toMany(addressNode, `${path}/address`, missing),
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+    policyEvaluation: toMany(policyEvaluationNode, `${path}/policyEvaluation`, missing),
+    step: toMany(stepNode, `${path}/step`, missing),
+    workspace: requiredOne(workspaceNode, `${path}/workspace`, missing),
+  }),
+  filters: once(() => ({
     ...jobAttributes("job", ""),
     id: comparisons("job", "id"),
     address: { ...addressAttributes("job", "address."), id: comparisons("job", "address.id") },
@@ -885,7 +970,16 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
     step: { ...stepAttributes("job", "step."), id: comparisons("job", "step.id") },
     workspace: { ...workspaceAttributes("job", "workspace."), id: comparisons("job", "workspace.id") },
   })),
-  module: once(() => ({
+};
+const moduleNode: TypeNode<"module"> = {
+  type: "module",
+  relationships: (path, missing) => ({
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+    ssh: optionalOne(sshNode, `${path}/ssh`, missing),
+    vcs: optionalOne(vcsNode, `${path}/vcs`, missing),
+    version: toMany(moduleVersionNode, `${path}/version`, missing),
+  }),
+  filters: once(() => ({
     ...moduleAttributes("module", ""),
     id: comparisons("module", "id"),
     organization: {
@@ -896,12 +990,28 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
     vcs: { ...vcsAttributes("module", "vcs."), id: comparisons("module", "vcs.id") },
     version: { ...moduleVersionAttributes("module", "version."), id: comparisons("module", "version.id") },
   })),
-  module_version: once(() => ({
+};
+const moduleVersionNode: TypeNode<"module_version"> = {
+  type: "module_version",
+  relationships: (path, missing) => ({
+    module: requiredOne(moduleNode, `${path}/module`, missing),
+  }),
+  filters: once(() => ({
     ...moduleVersionAttributes("module_version", ""),
     id: comparisons("module_version", "id"),
     module: { ...moduleAttributes("module_version", "module."), id: comparisons("module_version", "module.id") },
   })),
-  notification_configuration: once(() => ({
+};
+const notificationConfigurationNode: TypeNode<"notification_configuration"> = {
+  type: "notification_configuration",
+  relationships: (path, missing) => ({
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+    policySet: toMany(policySetNode, `${path}/policySet`, missing),
+    templates: toMany(templateNode, `${path}/templates`, missing),
+    triggers: toMany(notificationTriggerNode, `${path}/triggers`, missing),
+    workspace: optionalOne(workspaceNode, `${path}/workspace`, missing),
+  }),
+  filters: once(() => ({
     ...notificationConfigurationAttributes("notification_configuration", ""),
     id: comparisons("notification_configuration", "id"),
     organization: {
@@ -925,7 +1035,13 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("notification_configuration", "workspace.id"),
     },
   })),
-  notification_trigger: once(() => ({
+};
+const notificationTriggerNode: TypeNode<"notification_trigger"> = {
+  type: "notification_trigger",
+  relationships: (path, missing) => ({
+    configuration: requiredOne(notificationConfigurationNode, `${path}/configuration`, missing),
+  }),
+  filters: once(() => ({
     ...notificationTriggerAttributes("notification_trigger", ""),
     id: comparisons("notification_trigger", "id"),
     configuration: {
@@ -933,7 +1049,33 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("notification_trigger", "configuration.id"),
     },
   })),
-  organization: once(() => ({
+};
+const organizationNode: TypeNode<"organization"> = {
+  type: "organization",
+  relationships: (path, missing) => ({
+    agent: toMany(agentNode, `${path}/agent`, missing),
+    announcement: toMany(announcementNode, `${path}/announcement`, missing),
+    collection: toMany(collectionNode, `${path}/collection`, missing),
+    defaultAgent: optionalOne(agentNode, `${path}/defaultAgent`, missing),
+    globalvar: toMany(globalvarNode, `${path}/globalvar`, missing),
+    job: toMany(jobNode, `${path}/job`, missing),
+    module: toMany(moduleNode, `${path}/module`, missing),
+    notificationConfiguration: toMany(notificationConfigurationNode, `${path}/notificationConfiguration`, missing),
+    policyExemption: toMany(policyExemptionNode, `${path}/policyExemption`, missing),
+    policySet: toMany(policySetNode, `${path}/policySet`, missing),
+    project: toMany(projectNode, `${path}/project`, missing),
+    projectSummary: toMany(projectSummaryNode, `${path}/projectSummary`, missing),
+    provider: toMany(providerNode, `${path}/provider`, missing),
+    providerPublishEvent: toMany(providerPublishEventNode, `${path}/providerPublishEvent`, missing),
+    providerSigningKey: toMany(providerSigningKeyNode, `${path}/providerSigningKey`, missing),
+    ssh: toMany(sshNode, `${path}/ssh`, missing),
+    tag: toMany(tagNode, `${path}/tag`, missing),
+    team: toMany(teamNode, `${path}/team`, missing),
+    template: toMany(templateNode, `${path}/template`, missing),
+    vcs: toMany(vcsNode, `${path}/vcs`, missing),
+    workspace: toMany(workspaceNode, `${path}/workspace`, missing),
+  }),
+  filters: once(() => ({
     ...organizationAttributes("organization", ""),
     id: comparisons("organization", "id"),
     agent: { ...agentAttributes("organization", "agent."), id: comparisons("organization", "agent.id") },
@@ -991,7 +1133,16 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("organization", "workspace.id"),
     },
   })),
-  policy_attachment: once(() => ({
+};
+const policyAttachmentNode: TypeNode<"policy_attachment"> = {
+  type: "policy_attachment",
+  relationships: (path, missing) => ({
+    policySet: requiredOne(policySetNode, `${path}/policySet`, missing),
+    project: optionalOne(projectNode, `${path}/project`, missing),
+    tag: optionalOne(tagNode, `${path}/tag`, missing),
+    workspace: optionalOne(workspaceNode, `${path}/workspace`, missing),
+  }),
+  filters: once(() => ({
     ...policyAttachmentAttributes("policy_attachment", ""),
     id: comparisons("policy_attachment", "id"),
     policySet: {
@@ -1008,7 +1159,15 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("policy_attachment", "workspace.id"),
     },
   })),
-  policy_evaluation: once(() => ({
+};
+const policyEvaluationNode: TypeNode<"policy_evaluation"> = {
+  type: "policy_evaluation",
+  relationships: (path, missing) => ({
+    job: requiredOne(jobNode, `${path}/job`, missing),
+    override: optionalOne(policyOverrideNode, `${path}/override`, missing),
+    step: requiredOne(stepNode, `${path}/step`, missing),
+  }),
+  filters: once(() => ({
     ...policyEvaluationAttributes("policy_evaluation", ""),
     id: comparisons("policy_evaluation", "id"),
     job: { ...jobAttributes("policy_evaluation", "job."), id: comparisons("policy_evaluation", "job.id") },
@@ -1018,7 +1177,16 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
     },
     step: { ...stepAttributes("policy_evaluation", "step."), id: comparisons("policy_evaluation", "step.id") },
   })),
-  policy_exemption: once(() => ({
+};
+const policyExemptionNode: TypeNode<"policy_exemption"> = {
+  type: "policy_exemption",
+  relationships: (path, missing) => ({
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+    policySet: requiredOne(policySetNode, `${path}/policySet`, missing),
+    project: optionalOne(projectNode, `${path}/project`, missing),
+    workspace: optionalOne(workspaceNode, `${path}/workspace`, missing),
+  }),
+  filters: once(() => ({
     ...policyExemptionAttributes("policy_exemption", ""),
     id: comparisons("policy_exemption", "id"),
     organization: {
@@ -1038,7 +1206,13 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("policy_exemption", "workspace.id"),
     },
   })),
-  policy_override: once(() => ({
+};
+const policyOverrideNode: TypeNode<"policy_override"> = {
+  type: "policy_override",
+  relationships: (path, missing) => ({
+    evaluation: requiredOne(policyEvaluationNode, `${path}/evaluation`, missing),
+  }),
+  filters: once(() => ({
     ...policyOverrideAttributes("policy_override", ""),
     id: comparisons("policy_override", "id"),
     evaluation: {
@@ -1046,7 +1220,18 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("policy_override", "evaluation.id"),
     },
   })),
-  policy_set: once(() => ({
+};
+const policySetNode: TypeNode<"policy_set"> = {
+  type: "policy_set",
+  relationships: (path, missing) => ({
+    attachments: toMany(policyAttachmentNode, `${path}/attachments`, missing),
+    exemptions: toMany(policyExemptionNode, `${path}/exemptions`, missing),
+    notificationConfiguration: optionalOne(notificationConfigurationNode, `${path}/notificationConfiguration`, missing),
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+    parameters: toMany(policySetParameterNode, `${path}/parameters`, missing),
+    vcs: optionalOne(vcsNode, `${path}/vcs`, missing),
+  }),
+  filters: once(() => ({
     ...policySetAttributes("policy_set", ""),
     id: comparisons("policy_set", "id"),
     attachments: {
@@ -1071,7 +1256,13 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
     },
     vcs: { ...vcsAttributes("policy_set", "vcs."), id: comparisons("policy_set", "vcs.id") },
   })),
-  policy_set_parameter: once(() => ({
+};
+const policySetParameterNode: TypeNode<"policy_set_parameter"> = {
+  type: "policy_set_parameter",
+  relationships: (path, missing) => ({
+    policySet: requiredOne(policySetNode, `${path}/policySet`, missing),
+  }),
+  filters: once(() => ({
     ...policySetParameterAttributes("policy_set_parameter", ""),
     id: comparisons("policy_set_parameter", "id"),
     policySet: {
@@ -1079,7 +1270,16 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("policy_set_parameter", "policySet.id"),
     },
   })),
-  project: once(() => ({
+};
+const projectNode: TypeNode<"project"> = {
+  type: "project",
+  relationships: (path, missing) => ({
+    defaultAgent: optionalOne(agentNode, `${path}/defaultAgent`, missing),
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+    projectAccess: toMany(projectAccessNode, `${path}/projectAccess`, missing),
+    projectTag: toMany(projectTagNode, `${path}/projectTag`, missing),
+  }),
+  filters: once(() => ({
     ...projectAttributes("project", ""),
     id: comparisons("project", "id"),
     defaultAgent: { ...agentAttributes("project", "defaultAgent."), id: comparisons("project", "defaultAgent.id") },
@@ -1093,12 +1293,25 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
     },
     projectTag: { ...projectTagAttributes("project", "projectTag."), id: comparisons("project", "projectTag.id") },
   })),
-  project_access: once(() => ({
+};
+const projectAccessNode: TypeNode<"project_access"> = {
+  type: "project_access",
+  relationships: (path, missing) => ({
+    project: requiredOne(projectNode, `${path}/project`, missing),
+  }),
+  filters: once(() => ({
     ...projectAccessAttributes("project_access", ""),
     id: comparisons("project_access", "id"),
     project: { ...projectAttributes("project_access", "project."), id: comparisons("project_access", "project.id") },
   })),
-  project_summary: once(() => ({
+};
+const projectSummaryNode: TypeNode<"project_summary"> = {
+  type: "project_summary",
+  relationships: (path, missing) => ({
+    organization: optionalOne(organizationNode, `${path}/organization`, missing),
+    projectAccess: toMany(projectAccessNode, `${path}/projectAccess`, missing),
+  }),
+  filters: once(() => ({
     ...projectSummaryAttributes("project_summary", ""),
     id: comparisons("project_summary", "id"),
     organization: {
@@ -1110,12 +1323,25 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("project_summary", "projectAccess.id"),
     },
   })),
-  project_tag: once(() => ({
+};
+const projectTagNode: TypeNode<"project_tag"> = {
+  type: "project_tag",
+  relationships: (path, missing) => ({
+    project: requiredOne(projectNode, `${path}/project`, missing),
+  }),
+  filters: once(() => ({
     ...projectTagAttributes("project_tag", ""),
     id: comparisons("project_tag", "id"),
     project: { ...projectAttributes("project_tag", "project."), id: comparisons("project_tag", "project.id") },
   })),
-  provider: once(() => ({
+};
+const providerNode: TypeNode<"provider"> = {
+  type: "provider",
+  relationships: (path, missing) => ({
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+    version: toMany(versionNode, `${path}/version`, missing),
+  }),
+  filters: once(() => ({
     ...providerAttributes("provider", ""),
     id: comparisons("provider", "id"),
     organization: {
@@ -1124,7 +1350,14 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
     },
     version: { ...versionAttributes("provider", "version."), id: comparisons("provider", "version.id") },
   })),
-  provider_documentation: once(() => ({
+};
+const providerDocumentationNode: TypeNode<"provider_documentation"> = {
+  type: "provider_documentation",
+  relationships: (path, missing) => ({
+    page: toMany(providerDocumentationPageNode, `${path}/page`, missing),
+    version: optionalOne(versionNode, `${path}/version`, missing),
+  }),
+  filters: once(() => ({
     ...providerDocumentationAttributes("provider_documentation", ""),
     id: comparisons("provider_documentation", "id"),
     page: {
@@ -1136,7 +1369,13 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("provider_documentation", "version.id"),
     },
   })),
-  provider_documentation_page: once(() => ({
+};
+const providerDocumentationPageNode: TypeNode<"provider_documentation_page"> = {
+  type: "provider_documentation_page",
+  relationships: (path, missing) => ({
+    documentation: requiredOne(providerDocumentationNode, `${path}/documentation`, missing),
+  }),
+  filters: once(() => ({
     ...providerDocumentationPageAttributes("provider_documentation_page", ""),
     id: comparisons("provider_documentation_page", "id"),
     documentation: {
@@ -1144,7 +1383,13 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("provider_documentation_page", "documentation.id"),
     },
   })),
-  provider_publish_event: once(() => ({
+};
+const providerPublishEventNode: TypeNode<"provider_publish_event"> = {
+  type: "provider_publish_event",
+  relationships: (path, missing) => ({
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+  }),
+  filters: once(() => ({
     ...providerPublishEventAttributes("provider_publish_event", ""),
     id: comparisons("provider_publish_event", "id"),
     organization: {
@@ -1152,7 +1397,13 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("provider_publish_event", "organization.id"),
     },
   })),
-  provider_signing_key: once(() => ({
+};
+const providerSigningKeyNode: TypeNode<"provider_signing_key"> = {
+  type: "provider_signing_key",
+  relationships: (path, missing) => ({
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+  }),
+  filters: once(() => ({
     ...providerSigningKeyAttributes("provider_signing_key", ""),
     id: comparisons("provider_signing_key", "id"),
     organization: {
@@ -1160,14 +1411,30 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("provider_signing_key", "organization.id"),
     },
   })),
-  reference: once(() => ({
+};
+const referenceNode: TypeNode<"reference"> = {
+  type: "reference",
+  relationships: (path, missing) => ({
+    collection: requiredOne(collectionNode, `${path}/collection`, missing),
+    project: optionalOne(projectNode, `${path}/project`, missing),
+    workspace: optionalOne(workspaceNode, `${path}/workspace`, missing),
+  }),
+  filters: once(() => ({
     ...referenceAttributes("reference", ""),
     id: comparisons("reference", "id"),
     collection: { ...collectionAttributes("reference", "collection."), id: comparisons("reference", "collection.id") },
     project: { ...projectAttributes("reference", "project."), id: comparisons("reference", "project.id") },
     workspace: { ...workspaceAttributes("reference", "workspace."), id: comparisons("reference", "workspace.id") },
   })),
-  runTrigger: once(() => ({
+};
+const runTriggerNode: TypeNode<"runTrigger"> = {
+  type: "runTrigger",
+  relationships: (path, missing) => ({
+    destinationWorkspace: requiredOne(workspaceNode, `${path}/destinationWorkspace`, missing),
+    sourceWorkspace: requiredOne(workspaceNode, `${path}/sourceWorkspace`, missing),
+    template: optionalOne(templateNode, `${path}/template`, missing),
+  }),
+  filters: once(() => ({
     ...runTriggerAttributes("runTrigger", ""),
     id: comparisons("runTrigger", "id"),
     destinationWorkspace: {
@@ -1180,17 +1447,36 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
     },
     template: { ...templateAttributes("runTrigger", "template."), id: comparisons("runTrigger", "template.id") },
   })),
-  schedule: once(() => ({
+};
+const scheduleNode: TypeNode<"schedule"> = {
+  type: "schedule",
+  relationships: (path, missing) => ({
+    workspace: requiredOne(workspaceNode, `${path}/workspace`, missing),
+  }),
+  filters: once(() => ({
     ...scheduleAttributes("schedule", ""),
     id: comparisons("schedule", "id"),
     workspace: { ...workspaceAttributes("schedule", "workspace."), id: comparisons("schedule", "workspace.id") },
   })),
-  ssh: once(() => ({
+};
+const sshNode: TypeNode<"ssh"> = {
+  type: "ssh",
+  relationships: (path, missing) => ({
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+  }),
+  filters: once(() => ({
     ...sshAttributes("ssh", ""),
     id: comparisons("ssh", "id"),
     organization: { ...organizationAttributes("ssh", "organization."), id: comparisons("ssh", "organization.id") },
   })),
-  step: once(() => ({
+};
+const stepNode: TypeNode<"step"> = {
+  type: "step",
+  relationships: (path, missing) => ({
+    job: requiredOne(jobNode, `${path}/job`, missing),
+    policyEvaluation: toMany(policyEvaluationNode, `${path}/policyEvaluation`, missing),
+  }),
+  filters: once(() => ({
     ...stepAttributes("step", ""),
     id: comparisons("step", "id"),
     job: { ...jobAttributes("step", "job."), id: comparisons("step", "job.id") },
@@ -1199,17 +1485,35 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("step", "policyEvaluation.id"),
     },
   })),
-  tag: once(() => ({
+};
+const tagNode: TypeNode<"tag"> = {
+  type: "tag",
+  relationships: (path, missing) => ({
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+  }),
+  filters: once(() => ({
     ...tagAttributes("tag", ""),
     id: comparisons("tag", "id"),
     organization: { ...organizationAttributes("tag", "organization."), id: comparisons("tag", "organization.id") },
   })),
-  team: once(() => ({
+};
+const teamNode: TypeNode<"team"> = {
+  type: "team",
+  relationships: (path, missing) => ({
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+  }),
+  filters: once(() => ({
     ...teamAttributes("team", ""),
     id: comparisons("team", "id"),
     organization: { ...organizationAttributes("team", "organization."), id: comparisons("team", "organization.id") },
   })),
-  template: once(() => ({
+};
+const templateNode: TypeNode<"template"> = {
+  type: "template",
+  relationships: (path, missing) => ({
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+  }),
+  filters: once(() => ({
     ...templateAttributes("template", ""),
     id: comparisons("template", "id"),
     organization: {
@@ -1217,18 +1521,40 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("template", "organization.id"),
     },
   })),
-  variable: once(() => ({
+};
+const variableNode: TypeNode<"variable"> = {
+  type: "variable",
+  relationships: (path, missing) => ({
+    workspace: requiredOne(workspaceNode, `${path}/workspace`, missing),
+  }),
+  filters: once(() => ({
     ...variableAttributes("variable", ""),
     id: comparisons("variable", "id"),
     workspace: { ...workspaceAttributes("variable", "workspace."), id: comparisons("variable", "workspace.id") },
   })),
-  vcs: once(() => ({
+};
+const vcsNode: TypeNode<"vcs"> = {
+  type: "vcs",
+  relationships: (path, missing) => ({
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+    workspace: toMany(workspaceNode, `${path}/workspace`, missing),
+  }),
+  filters: once(() => ({
     ...vcsAttributes("vcs", ""),
     id: comparisons("vcs", "id"),
     organization: { ...organizationAttributes("vcs", "organization."), id: comparisons("vcs", "organization.id") },
     workspace: { ...workspaceAttributes("vcs", "workspace."), id: comparisons("vcs", "workspace.id") },
   })),
-  version: once(() => ({
+};
+const versionNode: TypeNode<"version"> = {
+  type: "version",
+  relationships: (path, missing) => ({
+    documentation: optionalOne(providerDocumentationNode, `${path}/documentation`, missing),
+    implementation: toMany(implementationNode, `${path}/implementation`, missing),
+    provider: requiredOne(providerNode, `${path}/provider`, missing),
+    signingKey: optionalOne(providerSigningKeyNode, `${path}/signingKey`, missing),
+  }),
+  filters: once(() => ({
     ...versionAttributes("version", ""),
     id: comparisons("version", "id"),
     documentation: {
@@ -1245,18 +1571,52 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("version", "signingKey.id"),
     },
   })),
-  webhook: once(() => ({
+};
+const webhookNode: TypeNode<"webhook"> = {
+  type: "webhook",
+  relationships: (path, missing) => ({
+    events: toMany(webhookEventNode, `${path}/events`, missing),
+    workspace: requiredOne(workspaceNode, `${path}/workspace`, missing),
+  }),
+  filters: once(() => ({
     ...webhookAttributes("webhook", ""),
     id: comparisons("webhook", "id"),
     events: { ...webhookEventAttributes("webhook", "events."), id: comparisons("webhook", "events.id") },
     workspace: { ...workspaceAttributes("webhook", "workspace."), id: comparisons("webhook", "workspace.id") },
   })),
-  webhook_event: once(() => ({
+};
+const webhookEventNode: TypeNode<"webhook_event"> = {
+  type: "webhook_event",
+  relationships: (path, missing) => ({
+    webhook: requiredOne(webhookNode, `${path}/webhook`, missing),
+  }),
+  filters: once(() => ({
     ...webhookEventAttributes("webhook_event", ""),
     id: comparisons("webhook_event", "id"),
     webhook: { ...webhookAttributes("webhook_event", "webhook."), id: comparisons("webhook_event", "webhook.id") },
   })),
-  workspace: once(() => ({
+};
+const workspaceNode: TypeNode<"workspace"> = {
+  type: "workspace",
+  relationships: (path, missing) => ({
+    access: toMany(accessNode, `${path}/access`, missing),
+    agent: optionalOne(agentNode, `${path}/agent`, missing),
+    history: toMany(historyNode, `${path}/history`, missing),
+    job: toMany(jobNode, `${path}/job`, missing),
+    notificationConfiguration: toMany(notificationConfigurationNode, `${path}/notificationConfiguration`, missing),
+    organization: requiredOne(organizationNode, `${path}/organization`, missing),
+    project: optionalOne(projectNode, `${path}/project`, missing),
+    reference: toMany(referenceNode, `${path}/reference`, missing),
+    runTriggers: toMany(runTriggerNode, `${path}/runTriggers`, missing),
+    schedule: toMany(scheduleNode, `${path}/schedule`, missing),
+    sourceRunTriggers: toMany(runTriggerNode, `${path}/sourceRunTriggers`, missing),
+    ssh: optionalOne(sshNode, `${path}/ssh`, missing),
+    variable: toMany(variableNode, `${path}/variable`, missing),
+    vcs: optionalOne(vcsNode, `${path}/vcs`, missing),
+    webhook: optionalOne(webhookNode, `${path}/webhook`, missing),
+    workspaceTag: toMany(workspacetagNode, `${path}/workspaceTag`, missing),
+  }),
+  filters: once(() => ({
     ...workspaceAttributes("workspace", ""),
     id: comparisons("workspace", "id"),
     access: { ...accessAttributes("workspace", "access."), id: comparisons("workspace", "access.id") },
@@ -1291,7 +1651,13 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("workspace", "workspaceTag.id"),
     },
   })),
-  workspacetag: once(() => ({
+};
+const workspacetagNode: TypeNode<"workspacetag"> = {
+  type: "workspacetag",
+  relationships: (path, missing) => ({
+    workspace: requiredOne(workspaceNode, `${path}/workspace`, missing),
+  }),
+  filters: once(() => ({
     ...workspacetagAttributes("workspacetag", ""),
     id: comparisons("workspacetag", "id"),
     workspace: {
@@ -1299,6 +1665,81 @@ const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {
       id: comparisons("workspacetag", "workspace.id"),
     },
   })),
+};
+
+const NODES: { readonly [N in ApiTypeName]: TypeNode<N> } = {
+  access: accessNode,
+  action: actionNode,
+  address: addressNode,
+  agent: agentNode,
+  announcement: announcementNode,
+  collection: collectionNode,
+  federated: federatedNode,
+  federated_claim: federatedClaimNode,
+  github_app_token: githubAppTokenNode,
+  globalvar: globalvarNode,
+  history: historyNode,
+  implementation: implementationNode,
+  item: itemNode,
+  job: jobNode,
+  module: moduleNode,
+  module_version: moduleVersionNode,
+  notification_configuration: notificationConfigurationNode,
+  notification_trigger: notificationTriggerNode,
+  organization: organizationNode,
+  policy_attachment: policyAttachmentNode,
+  policy_evaluation: policyEvaluationNode,
+  policy_exemption: policyExemptionNode,
+  policy_override: policyOverrideNode,
+  policy_set: policySetNode,
+  policy_set_parameter: policySetParameterNode,
+  project: projectNode,
+  project_access: projectAccessNode,
+  project_summary: projectSummaryNode,
+  project_tag: projectTagNode,
+  provider: providerNode,
+  provider_documentation: providerDocumentationNode,
+  provider_documentation_page: providerDocumentationPageNode,
+  provider_publish_event: providerPublishEventNode,
+  provider_signing_key: providerSigningKeyNode,
+  reference: referenceNode,
+  runTrigger: runTriggerNode,
+  schedule: scheduleNode,
+  ssh: sshNode,
+  step: stepNode,
+  tag: tagNode,
+  team: teamNode,
+  template: templateNode,
+  variable: variableNode,
+  vcs: vcsNode,
+  version: versionNode,
+  webhook: webhookNode,
+  webhook_event: webhookEventNode,
+  workspace: workspaceNode,
+  workspacetag: workspacetagNode,
+};
+
+/** The API's resources as paths, checked against the generated schema; awaiting a selected path sends one GET. */
+export const api: Api = {
+  action: toMany(actionNode, "action"),
+  address: toMany(addressNode, "address"),
+  announcement: toMany(announcementNode, "announcement"),
+  federated: toMany(federatedNode, "federated"),
+  github_app_token: toMany(githubAppTokenNode, "github_app_token"),
+  implementation: toMany(implementationNode, "implementation"),
+  notification_configuration: toMany(notificationConfigurationNode, "notification_configuration"),
+  notification_trigger: toMany(notificationTriggerNode, "notification_trigger"),
+  organization: toMany(organizationNode, "organization"),
+  policy_exemption: toMany(policyExemptionNode, "policy_exemption"),
+  policy_set: toMany(policySetNode, "policy_set"),
+  project: toMany(projectNode, "project"),
+  project_summary: toMany(projectSummaryNode, "project_summary"),
+  reference: toMany(referenceNode, "reference"),
+  runTrigger: toMany(runTriggerNode, "runTrigger"),
+  template: toMany(templateNode, "template"),
+  webhook: toMany(webhookNode, "webhook"),
+  webhook_event: toMany(webhookEventNode, "webhook_event"),
+  workspace: toMany(workspaceNode, "workspace"),
 };
 
 /** Builds fragments from the generated schema, so a field the API does not serve fails to compile. */
@@ -1361,4 +1802,4 @@ export const fields: Fields = {
 export const filterFor = <N extends ApiTypeName>(
   type: N,
   build: (paths: FilterPaths<N>) => Filter<NoInfer<N>>
-): string => filterWith(FILTERS[type](), build);
+): string => filterWith(NODES[type].filters(), build);

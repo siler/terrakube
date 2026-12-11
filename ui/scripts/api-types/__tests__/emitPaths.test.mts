@@ -20,8 +20,18 @@ const schema: Record<string, SchemaType> = {
   federated_claim: { root: false, attributes: [], relationships: {} },
 };
 
-test("exposes every type on fields", () => {
+test("picks the path builder from cardinality and requiredness", () => {
   const source = generatePaths(schema);
+  assert.match(source, /parts: toMany\(partNode, `\$\{path\}\/parts`, missing\),/);
+  assert.match(source, /owner: requiredOne\(federatedClaimNode, `\$\{path\}\/owner`, missing\),/);
+  assert.match(source, /maker: optionalOne\(partNode, `\$\{path\}\/maker`, missing\),/);
+});
+
+test("exposes only root types on api, and every type on fields", () => {
+  const source = generatePaths(schema);
+  const api = source.slice(source.indexOf("export const api"), source.indexOf("export const fields"));
+  assert.match(api, /widget: toMany\(widgetNode, "widget"\)/);
+  assert.doesNotMatch(api, /part:/);
   assert.match(source, /part: fragmentBuilder\("part"\),/);
   assert.match(source, /federated_claim: fragmentBuilder\("federated_claim"\),/);
   assert.match(source, /widget: fragmentBuilder\("widget"\),/);
@@ -40,6 +50,7 @@ test("sorts types by code unit, not locale", () => {
     alpha: { root: true, attributes: [], relationships: {} },
     Zulu: { root: true, attributes: [], relationships: {} },
   });
+  assert.ok(source.indexOf("const ZuluNode") < source.indexOf("const alphaNode"));
   assert.ok(source.indexOf("  Zulu: fragmentBuilder") < source.indexOf("  alpha: fragmentBuilder"));
 });
 
@@ -101,6 +112,7 @@ test("imports from the given locations", () => {
   const source = generatePaths(schema, { resources: "../generated/apiResources", api: "../../api" });
   assert.match(source, /import type \{ ApiTypeName \} from "\.\.\/generated\/apiResources";/);
   assert.match(source, /from "\.\.\/\.\.\/api\/rsqlFilter";/);
+  assert.match(source, /from "\.\.\/\.\.\/api\/jsonApiReads";/);
   assert.match(source, /from "\.\.\/\.\.\/api\/fieldSelection";/);
 });
 
