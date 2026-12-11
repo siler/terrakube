@@ -27,6 +27,14 @@ test("exposes every type on fields", () => {
   assert.match(source, /widget: fragmentBuilder\("widget"\),/);
 });
 
+test("filters a relationship on its target's attributes and id, rooted at the owning type", () => {
+  const source = generatePaths(schema);
+  assert.match(
+    source,
+    /parts: \{ \.\.\.partAttributes\("widget", "parts\."\), id: comparisons\("widget", "parts\.id"\) \},/
+  );
+});
+
 test("sorts types by code unit, not locale", () => {
   const source = generatePaths({
     alpha: { root: true, attributes: [], relationships: {} },
@@ -35,15 +43,64 @@ test("sorts types by code unit, not locale", () => {
   assert.ok(source.indexOf("  Zulu: fragmentBuilder") < source.indexOf("  alpha: fragmentBuilder"));
 });
 
-test("refuses __proto__ as a type name", () => {
+test("refuses type names whose identifiers collide", () => {
+  assert.throws(
+    () =>
+      generatePaths({
+        team_token: { root: true, attributes: [], relationships: {} },
+        teamToken: { root: true, attributes: [], relationships: {} },
+      }),
+    /Types "teamToken" and "team_token" both become teamToken/
+  );
+});
+
+test("refuses a type name with no identifier form", () => {
+  assert.throws(
+    () => generatePaths({ "2fa": { root: true, attributes: [], relationships: {} } }),
+    /Type "2fa" has no valid identifier form/
+  );
+});
+
+test("refuses a relationship whose target type is not in the schema", () => {
+  assert.throws(
+    () =>
+      generatePaths({
+        widget: {
+          root: true,
+          attributes: [],
+          relationships: { owner: { type: "string", many: false, required: true } },
+        },
+      }),
+    /Relationship widget\.owner targets "string", which is not in the schema/
+  );
+});
+
+test("refuses __proto__ as a type, attribute or relationship name", () => {
+  const empty: SchemaType = { root: true, attributes: [], relationships: {} };
   assert.throws(
     () => generatePaths(JSON.parse('{"__proto__": {"root": true, "attributes": [], "relationships": {}}}')),
     /Type "__proto__" cannot be a generated object key/
   );
+  assert.throws(
+    () => generatePaths({ widget: { ...empty, attributes: ["__proto__"] } }),
+    /Attribute widget\.__proto__ cannot be a generated object key/
+  );
+  assert.throws(
+    () =>
+      generatePaths({
+        widget: {
+          ...empty,
+          relationships: JSON.parse('{"__proto__": {"type": "widget", "many": true, "required": false}}'),
+        },
+      }),
+    /Relationship widget\.__proto__ cannot be a generated object key/
+  );
 });
 
 test("imports from the given locations", () => {
-  const source = generatePaths(schema, { api: "../../api" });
+  const source = generatePaths(schema, { resources: "../generated/apiResources", api: "../../api" });
+  assert.match(source, /import type \{ ApiTypeName \} from "\.\.\/generated\/apiResources";/);
+  assert.match(source, /from "\.\.\/\.\.\/api\/rsqlFilter";/);
   assert.match(source, /from "\.\.\/\.\.\/api\/fieldSelection";/);
 });
 
