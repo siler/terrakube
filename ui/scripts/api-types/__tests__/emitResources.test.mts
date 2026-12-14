@@ -136,6 +136,23 @@ test("a relationship without a target is typed string", () => {
   assert.match(source, /type: "string"/);
 });
 
+test("ApiDateTimeAttributes names every type's datetime attributes, never when it has none", () => {
+  const source = emitResources(
+    model([
+      type("widget", {
+        attributes: [attr("createdDate", { datetime: true }), attr("name"), attr("updatedDate", { datetime: true })],
+      }),
+      type("part", { attributes: [attr("size", { tsType: "number" })] }),
+    ]),
+    []
+  );
+  const block = source.slice(source.indexOf("export type ApiDateTimeAttributes = {"));
+  assert.match(
+    block,
+    /^export type ApiDateTimeAttributes = \{\n  readonly "part": never;\n  readonly "widget": "createdDate" \| "updatedDate";\n\};\n/
+  );
+});
+
 test("header lines lead the file", () => {
   const source = emitResources(model([type("widget")]), ["// a", "// b"]);
   assert.equal(source.startsWith("// a\n// b\n\n"), true);

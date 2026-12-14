@@ -24,9 +24,12 @@ export const renderPaths = async (
   return prettier.format(generatePaths(schema, imports), { ...options, filepath: PATHS_FILE });
 };
 
-/** Renders `out` from the apiResources.ts at `resources`, importing the query layer relative to `out`. */
+/** Renders `out` from the apiResources.ts at `resources`, importing the query layer and `resources` relative to `out`. */
 export const writePaths = async (resources: string, out: string): Promise<void> => {
-  const imports = { api: importSpecifier(dirname(out), API_DIR) };
+  const imports = {
+    resources: importSpecifier(dirname(out), resources),
+    api: importSpecifier(dirname(out), API_DIR),
+  };
   writeFileSync(out, await renderPaths(await loadSchema(resources), imports));
   console.error(`wrote ${out}`);
 };

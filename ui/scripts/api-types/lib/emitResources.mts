@@ -35,18 +35,28 @@ const enumConst = (name: string, values: readonly string[]): string => {
   ].join("\n");
 };
 
-/** Renders the generated module below the caller's header: enum consts, the attribute map, API_SCHEMA and ApiTypeName. */
+/**
+ * Renders the generated module below the caller's header: enum consts, the attribute map, API_SCHEMA, ApiTypeName and
+ * the datetime attribute names.
+ */
 export const emitResources = (model: ResourceModel, header: readonly string[]): string => {
   const byName = [...model.types].sort((a, b) => byCodeUnit(a.name, b.name));
   const enums = new Map<string, readonly string[]>();
   const attributeEntries: string[] = [];
   const schemaEntries: string[] = [];
+  const dateTimeEntries: string[] = [];
   for (const resource of byName) {
     const attributeLines = resource.attributes.map(
       (attribute) =>
         `    ${propertyKey(attribute.name)}${attribute.optional ? "?" : ""}: ${attribute.enumName ?? attribute.tsType}${attribute.nullable ? " | null" : ""};`
     );
     attributeEntries.push([`  ${JSON.stringify(resource.name)}: {`, ...attributeLines, "  };"].join("\n"));
+    const dateTimes = resource.attributes
+      .filter((attribute) => attribute.datetime)
+      .map(({ name }) => JSON.stringify(name));
+    dateTimeEntries.push(
+      `  readonly ${JSON.stringify(resource.name)}: ${dateTimes.length > 0 ? dateTimes.join(" | ") : "never"};`
+    );
 
     const relationshipLines = resource.relationships.map(
       (relationship) =>
@@ -101,6 +111,11 @@ export const emitResources = (model: ResourceModel, header: readonly string[]): 
     "",
     "/** A JSON:API resource type name the API serves. */",
     "export type ApiTypeName = keyof typeof API_SCHEMA;",
+    "",
+    "/** Each type's attributes the API serialises as datetimes, by JSON:API type name (`never` for none), so filters can withhold text-only comparisons. */",
+    "export type ApiDateTimeAttributes = {",
+    ...dateTimeEntries,
+    "};",
     "",
   ].join("\n");
 };
