@@ -1,4 +1,4 @@
-// The pure paths emitter: the generated API_SCHEMA in, the typed `fields` and filter tables out. Each value
+// The pure paths emitter: the generated API_SCHEMA in, the typed `api`, `fields` and filter tables out. Each value
 // is written out per type so tsc checks it against the mapped types the query layer declares.
 import { byCodeUnit } from "./emitResources.mts";
 
@@ -28,7 +28,7 @@ const checkKey = (name: string, label: string): void => {
 };
 
 // Every type's helpers are named from its camel-cased name, so two types sharing one would emit duplicate declarations;
-// a relationship to a type outside the schema would call filters that are never declared.
+// a relationship to a type outside the schema would name a node that is never declared.
 const checkNames = (types: readonly (readonly [string, SchemaType])[]): void => {
   const names = new Set(types.map(([typeName]) => typeName));
   const seen = new Map<string, string>();
@@ -55,6 +55,8 @@ const checkNames = (types: readonly (readonly [string, SchemaType])[]): void => 
   });
 };
 
+const nodeName = (typeName: string): string => `${camel(typeName)}Node`;
+
 const attributesName = (typeName: string): string => `${camel(typeName)}Attributes`;
 
 const key = (name: string): string => (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : JSON.stringify(name));
@@ -72,22 +74,47 @@ const attributeFilters = (typeName: string, type: SchemaType): string => {
   ].join("\n");
 };
 
+const pathBuilder = (relationship: SchemaRelationship): string => {
+  if (relationship.many) {
+    return "toMany";
+  }
+  if (relationship.required) {
+    return "requiredOne";
+  }
+  return "optionalOne";
+};
+
+const relationshipPath = (name: string, relationship: SchemaRelationship): string => {
+  return `    ${key(name)}: ${pathBuilder(relationship)}(${nodeName(relationship.type)}, \`\${path}/${name}\`, missing),`;
+};
+
 const relationshipFilter = (typeName: string, name: string, relationship: SchemaRelationship): string =>
   `    ${key(name)}: { ...${attributesName(relationship.type)}(${JSON.stringify(typeName)}, ${JSON.stringify(`${name}.`)}), id: comparisons(${JSON.stringify(typeName)}, ${JSON.stringify(`${name}.id`)}) },`;
 
-const typeFilters = (typeName: string, type: SchemaType): string => {
+const typeNode = (typeName: string, type: SchemaType): string => {
+  const relationships = Object.entries(type.relationships);
   const quoted = JSON.stringify(typeName);
   return [
-    `  ${key(typeName)}: once(() => ({`,
+    `const ${nodeName(typeName)}: TypeNode<${quoted}> = {`,
+    `  type: ${quoted},`,
+    relationships.length > 0
+      ? [
+          "  relationships: (path, missing) => ({",
+          ...relationships.map(([name, rel]) => relationshipPath(name, rel)),
+          "  }),",
+        ].join("\n")
+      : "  relationships: () => ({}),",
+    "  filters: once(() => ({",
     `    ...${attributesName(typeName)}(${quoted}, ""),`,
     `    id: comparisons(${quoted}, "id"),`,
-    ...Object.entries(type.relationships).map(([name, rel]) => relationshipFilter(typeName, name, rel)),
+    ...relationships.map(([name, rel]) => relationshipFilter(typeName, name, rel)),
     "  })),",
+    "};",
   ].join("\n");
 };
 
 /**
- * Renders apiPaths.ts (the typed `fields` and `filterFor`) from API_SCHEMA, unformatted, importing from
+ * Renders apiPaths.ts (the typed `api`, `fields` and `filterFor`) from API_SCHEMA, unformatted, importing from
  * `imports`. Throws when a type name has no identifier form or two collide, a name is `__proto__`, or a relationship
  * targets a type the schema does not declare.
  */
@@ -102,12 +129,22 @@ export const generatePaths = (
     "",
     `import type { ApiTypeName } from "${imports.resources}";`,
     `import { comparisons, filterWith, once, type AttributeFilters, type Filter, type FilterPaths } from "${imports.api}/rsqlFilter";`,
+    `import { optionalOne, requiredOne, toMany, type Api, type TypeNode } from "${imports.api}/jsonApiReads";`,
     `import { fragmentBuilder, type Fields } from "${imports.api}/fieldSelection";`,
     "",
     ...types.map(([name, type]) => attributeFilters(name, type)),
     "",
-    "const FILTERS: { readonly [N in ApiTypeName]: () => FilterPaths<N> } = {",
-    ...types.map(([name, type]) => typeFilters(name, type)),
+    ...types.map(([name, type]) => typeNode(name, type)),
+    "",
+    "const NODES: { readonly [N in ApiTypeName]: TypeNode<N> } = {",
+    ...types.map(([name]) => `  ${key(name)}: ${nodeName(name)},`),
+    "};",
+    "",
+    "/** The API's resources as paths, checked against the generated schema; awaiting a selected path sends one GET. */",
+    "export const api: Api = {",
+    ...types
+      .filter(([, type]) => type.root)
+      .map(([name]) => `  ${key(name)}: toMany(${nodeName(name)}, ${JSON.stringify(name)}),`),
     "};",
     "",
     "/** Builds fragments from the generated schema, so a field the API does not serve fails to compile. */",
@@ -120,7 +157,7 @@ export const generatePaths = (
     " * value early or add a clause.",
     " */",
     "export const filterFor = <N extends ApiTypeName>(type: N, build: (paths: FilterPaths<N>) => Filter<NoInfer<N>>): string =>",
-    "  filterWith(FILTERS[type](), build);",
+    "  filterWith(NODES[type].filters(), build);",
     "",
   ].join("\n");
 };
