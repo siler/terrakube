@@ -119,6 +119,7 @@ export const readModel = (json: ModelJson): ResourceModel => {
           nullable,
           optional,
           ...(type.kind === "enum" && type.name ? { enumName: type.name, enumValues: type.values } : {}),
+          ...(type.kind === "datetime" ? { datetime: true } : {}),
         };
       }),
       relationships: resource.relationships.map(({ name, target, many, required }): RelationshipModel => ({

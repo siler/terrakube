@@ -47,12 +47,19 @@ export const emitResources = (model: ResourceModel, header: readonly string[]): 
   const attributeEntries: string[] = [];
   const schemaEntries: string[] = [];
   const metadataEntries: string[] = [];
+  const dateTimeEntries: string[] = [];
   for (const resource of byName) {
     const attributeLines = resource.attributes.map(
       (attribute) =>
         `    ${propertyKey(attribute.name)}${attribute.optional ? "?" : ""}: ${attribute.enumName ?? attribute.tsType}${attribute.nullable ? " | null" : ""};`
     );
     attributeEntries.push([`  ${JSON.stringify(resource.name)}: {`, ...attributeLines, "  };"].join("\n"));
+    const dateTimes = resource.attributes
+      .filter((attribute) => attribute.datetime)
+      .map(({ name }) => JSON.stringify(name));
+    dateTimeEntries.push(
+      `  readonly ${JSON.stringify(resource.name)}: ${dateTimes.length > 0 ? dateTimes.join(" | ") : "never"};`
+    );
 
     const formats = Object.fromEntries(resource.attributes.map(({ name, format }) => [name, format]));
     const computed = resource.attributes.filter((attribute) => attribute.computed).map(({ name }) => name);
@@ -118,6 +125,11 @@ export const emitResources = (model: ResourceModel, header: readonly string[]): 
     "export const API_FIELD_METADATA = {",
     ...metadataEntries,
     "} as const;",
+    "",
+    "/** Each type's attributes the API serialises as datetimes, by JSON:API type name (`never` for none), so filters can withhold text-only comparisons. */",
+    "export type ApiDateTimeAttributes = {",
+    ...dateTimeEntries,
+    "};",
     "",
   ].join("\n");
 };
